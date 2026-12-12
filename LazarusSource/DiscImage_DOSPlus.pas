@@ -1089,7 +1089,7 @@ begin
   FAToffset:=cluster*2;
   //Write the entry
   Write16b(entry,FAToffset+dosmap);
-  if dosmap<>dosmap2 then Write16b(FATentry,FAToffset+dosmap2);
+  if dosmap<>dosmap2 then Write16b(entry,FAToffset+dosmap2);
  end;
  if FATType=diFAT32 then
  begin
@@ -1099,7 +1099,7 @@ begin
   FAToffset:=cluster*4;
   //Get the next cluster number
   Write32b(entry,FAToffset+dosmap);
-  if numFATs>1 then Write32b(FATentry,FAToffset+dosmap2);
+  if numFATs>1 then Write32b(entry,FAToffset+dosmap2);
  end;
 end;
 
