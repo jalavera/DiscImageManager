@@ -2045,9 +2045,9 @@ begin
    Write16b(DOSTime(Now),$36,buffer); //Time
    Write16b(DOSDate(Now),$38,buffer); //Date
    if parent=dosrootname then
-    Write16b(00,$1A,buffer)           //Starting cluster of root
+    Write16b(00,$3A,buffer)           //Starting cluster of root
    else
-    Write16b(FDisc[dir].Entries[entry].Sector,$1A,buffer);//Starting cluster
+    Write16b(FDisc[dir].Entries[entry].Sector,$3A,buffer);//Starting cluster
    Write16b($00,$1C,buffer);          //Length
    //Not writing the root, so just treat as a file
    ResetDirEntry(NewFile);
