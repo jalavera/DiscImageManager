@@ -11,6 +11,12 @@ var
  ctr : Byte=0;
 begin
  Result:=False;
+ //T64 tape file?
+ if(FFormat=diInvalidImg)and(ID_T64)then
+ begin
+  Result:=True;
+  exit;
+ end;
  if FFormat=diInvalidImg then
  begin
   ResetVariables;
@@ -665,6 +671,12 @@ function TDiscImage.ReadCDRDisc: Boolean;
 var
  ptr: Cardinal=0;
 begin
+ if CDRIsTape then
+ begin
+  CDRReadTape;
+  Result:=True;
+  exit;
+ end;
  FDisc:=nil;
  SetLength(FDisc,1);
  ResetDir(FDisc[0]);
@@ -782,6 +794,18 @@ begin
  FFormat:=diCommodore<<4+minor;
  //Set the filename
  imagefilename:='Untitled.'+FormatExt;
+ //A new, empty, tape
+ if CDRIsTape then
+ begin
+  SetDataLength(64);
+  for t:=0 to 63 do WriteByte(0,t);
+  name:=StrToPet(Fdisctitle,24);
+  for t:=0 to 23 do
+   if t<Length(name) then WriteByte(name[t],$28+t) else WriteByte($20,$28+t);
+  CDRTapeStore(nil,nil,nil);
+  Result:=True;
+  exit;
+ end;
  //Setup the data area (standard sizes, without error bytes)
  case CDRKind of
   0: SetDataLength(174848); //1541
@@ -864,6 +888,12 @@ var
  s  : Integer=0;
  sys: Integer=0;
 begin
+ if CDRIsTape then
+ begin
+  free_space_map:=nil;
+  FPartitions[0].FreeSpace:=0;
+  exit;
+ end;
  sys:=CDRSysTrack(0);
  SetLength(free_space_map,1);
  SetLength(free_space_map[0],CDRTracks);
@@ -888,6 +918,16 @@ var
  name: TDIByteArray=nil;
  i   : Integer=0;
 begin
+ if CDRIsTape then
+ begin
+  name:=StrToPet(title,24);
+  for i:=0 to 23 do
+   if i<Length(name) then WriteByte(name[i],$28+i) else WriteByte($20,$28+i);
+  FPartitions[0].Name:=PetToStr(name);
+  Fdisctitle:=FPartitions[0].Name;
+  Result:=True;
+  exit;
+ end;
  name:=StrToPet(title);
  if CDRKind=2 then ptr:=CDROff(40,0)+$04 else ptr:=CDROff(18,0)+$90;
  for i:=0 to 15 do
@@ -933,6 +973,9 @@ var
  i     : Integer=0;
  t     : Integer=0;
  s     : Integer=0;
+ names : TDIByteArrayList=nil;
+ datas : TDIByteArrayList=nil;
+ types : TDIByteArray=nil;
 begin
  Result:=False;
  buffer:=nil;
@@ -940,6 +983,15 @@ begin
  if(dir>=Length(FDisc))or(entry>=Length(FDisc[dir].Entries))then exit;
  E:=FDisc[dir].Entries[entry];
  if E.DirRef>=0 then exit; //Directories are not extracted as files
+ if CDRIsTape then
+ begin
+  if E.Sector<Cardinal(CDRTapeParse(names,datas,types)) then
+  begin
+   buffer:=datas[E.Sector];
+   Result:=True;
+  end;
+  exit;
+ end;
  if E.ShortFileType='CBM' then //Partition: contiguous blocks
  begin
   SetLength(buffer,E.Length);
@@ -1159,6 +1211,10 @@ var
  ptr   : Cardinal=0;
  name  : TDIByteArray=nil;
  list  : TCDRList=nil;
+ names : TDIByteArrayList=nil;
+ datas : TDIByteArrayList=nil;
+ types : TDIByteArray=nil;
+ tn    : Integer=0;
 begin
  Result:=-5;//Unknown error
  //Which directory?
@@ -1177,6 +1233,25 @@ begin
  if(UpperCase(file_details.ShortFileType)='REL')
  or(UpperCase(file_details.ShortFileType)='CBM')then exit;
  if ft<0 then ft:=2; //PRG, by default
+ //A tape: add it to the end
+ if CDRIsTape then
+ begin
+  if(Length(buffer)<2)or(ft=0)then exit; //Needs a load address; no DEL files
+  tn:=CDRTapeParse(names,datas,types);
+  SetLength(names,tn+1);
+  SetLength(datas,tn+1);
+  SetLength(types,tn+1);
+  names[tn]:=name;
+  datas[tn]:=Copy(buffer);
+  types[tn]:=ft;
+  CDRTapeStore(names,datas,types);
+  if tn<Length(FDisc[0].Entries) then
+  begin
+   file_details:=FDisc[0].Entries[tn];
+   Result:=tn;
+  end;
+  exit;
+ end;
  len:=Length(buffer);
  blocks:=(len+253)div 254;
  if blocks=0 then blocks:=1;
@@ -1357,6 +1432,10 @@ var
  slot : Integer=0;
  i    : Integer=0;
  name : TDIByteArray=nil;
+ names  : TDIByteArrayList=nil;
+ datas  : TDIByteArrayList=nil;
+ types  : TDIByteArray=nil;
+ tn      : Integer=0;
 begin
  Result:=-2; //File does not exist
  if not FileExists(oldfilename,dir,entry) then exit;
@@ -1366,6 +1445,16 @@ begin
  Result:=-3;//Destination already exists
  if CDRNameUsed(Self,dir,PetToStr(name),entry) then exit;
  Result:=-2;
+ if CDRIsTape then
+ begin
+  tn:=CDRTapeParse(names,datas,types);
+  if FDisc[dir].Entries[entry].Sector>=Cardinal(tn) then exit;
+  names[FDisc[dir].Entries[entry].Sector]:=name;
+  CDRTapeStore(names,datas,types);
+  newfilename:=FDisc[dir].Entries[entry].Filename;
+  Result:=entry;
+  exit;
+ end;
  slot:=CDRFindSlot(dir,FDisc[dir].Entries[entry]);
  if slot<0 then exit;
  for i:=0 to 15 do
@@ -1400,11 +1489,32 @@ var
  E     : TDirEntry;
  chain : TCDRList=nil;
  len   : Cardinal=0;
+ names : TDIByteArrayList=nil;
+ datas : TDIByteArrayList=nil;
+ types : TDIByteArray=nil;
+ tn    : Integer=0;
 begin
  Result:=False;
  if not FileExists(filename,dir,entry) then exit;
  if(dir>=Length(FDisc))or(entry>=Length(FDisc[dir].Entries))then exit;
  E:=FDisc[dir].Entries[entry];
+ if CDRIsTape then
+ begin
+  tn:=CDRTapeParse(names,datas,types);
+  if E.Sector>=Cardinal(tn) then exit;
+  for i:=E.Sector to tn-2 do
+  begin
+   names[i]:=names[i+1];
+   datas[i]:=datas[i+1];
+   types[i]:=types[i+1];
+  end;
+  SetLength(names,tn-1);
+  SetLength(datas,tn-1);
+  SetLength(types,tn-1);
+  CDRTapeStore(names,datas,types);
+  Result:=True;
+  exit;
+ end;
  slot:=CDRFindSlot(dir,E);
  if slot<0 then exit;
  if(E.DirRef>=0)or(E.ShortFileType='CBM')then
@@ -1446,6 +1556,7 @@ begin
  Result:=False;
  if not FileExists(filename,dir,entry) then exit;
  if(dir>=Length(FDisc))or(entry>=Length(FDisc[dir].Entries))then exit;
+ if CDRIsTape then begin Result:=True; exit; end; //Tapes have no attributes
  slot:=CDRFindSlot(dir,FDisc[dir].Entries[entry]);
  if slot<0 then exit;
  typ:=ReadByte(slot+2)AND $3F;
@@ -1542,37 +1653,102 @@ begin
 end;
 
 {-------------------------------------------------------------------------------
+Build a T64 tape file. datas[] hold each file as a PRG (load address first).
+types[] are the Commodore file types (1 SEQ, 2 PRG, 3 USR).
+-------------------------------------------------------------------------------}
+function BuildT64(const title: TDIByteArray;const names,datas: TDIByteArrayList;
+                  const types: TDIByteArray): TDIByteArray;
+var
+ n    : Integer=0;
+ m    : Integer=0;
+ i    : Integer=0;
+ j    : Integer=0;
+ k    : Integer=0;
+ ofs  : Cardinal=0;
+ start: Cardinal=0;
+ len  : Cardinal=0;
+const
+ sig = 'C64S tape image file';
+begin
+ Result:=nil;
+ n:=Length(datas);
+ m:=n;
+ if m<1 then m:=1; //At least one directory entry (an empty one)
+ SetLength(Result,64+m*32);
+ for i:=0 to Length(Result)-1 do Result[i]:=0;
+ for i:=1 to Length(sig) do Result[i-1]:=Ord(sig[i]);
+ Result[$20]:=$01; Result[$21]:=$01;           //Version
+ Result[$22]:=m AND $FF; Result[$23]:=m shr 8; //Directory entries
+ Result[$24]:=n AND $FF; Result[$25]:=n shr 8; //Entries used
+ for i:=0 to 23 do
+  if i<Length(title) then Result[$28+i]:=title[i] else Result[$28+i]:=$20;
+ ofs:=Length(Result);
+ for i:=0 to n-1 do
+ begin
+  j:=64+i*32;
+  start:=0;
+  len  :=0;
+  if Length(datas[i])>=2 then
+  begin
+   start:=datas[i][0]+datas[i][1]*$100;
+   len  :=Length(datas[i])-2;
+  end;
+  Result[j+0]:=1;                  //Normal tape file
+  Result[j+1]:=types[i] OR $80;    //Commodore file type (closed)
+  Result[j+2]:=start AND $FF;
+  Result[j+3]:=start shr 8;
+  Result[j+4]:=(start+len)AND $FF; //End address (one past the last byte)
+  Result[j+5]:=((start+len)shr 8)AND $FF;
+  Result[j+8] :=ofs AND $FF;
+  Result[j+9] :=(ofs shr 8)AND $FF;
+  Result[j+10]:=(ofs shr 16)AND $FF;
+  Result[j+11]:=(ofs shr 24)AND $FF;
+  for k:=0 to 15 do
+   if k<Length(names[i]) then Result[j+16+k]:=names[i][k]
+                         else Result[j+16+k]:=$20;
+  inc(ofs,len);
+ end;
+ //The data
+ SetLength(Result,ofs);
+ ofs:=64+m*32;
+ for i:=0 to n-1 do
+  if Length(datas[i])>2 then
+  begin
+   for k:=2 to Length(datas[i])-1 do Result[ofs+Cardinal(k)-2]:=datas[i][k];
+   inc(ofs,Length(datas[i])-2);
+  end;
+end;
+
+{-------------------------------------------------------------------------------
 Save the PRG files as a T64 (tape image) file. Other file types, and files of
 less than 2 bytes (no load address), are counted in 'skipped'.
 -------------------------------------------------------------------------------}
 function TDiscImage.SaveT64(filename: String;var skipped: Integer): Boolean;
 var
- names : array of TDIByteArray=nil;
- datas : array of TDIByteArray=nil;
- hdr   : TDIByteArray=nil;
+ names : TDIByteArrayList=nil;
+ datas : TDIByteArrayList=nil;
+ types : TDIByteArray=nil;
  n     : Integer=0;
- i     : Integer=0;
- j     : Integer=0;
- ofs   : Cardinal=0;
- start : Cardinal=0;
- name  : TDIByteArray=nil;
+ buffer: TDIByteArray=nil;
  F     : TFileStream=nil;
  procedure Collect(d: Integer);
  var
-  e     : Integer=0;
-  buffer: TDIByteArray=nil;
+  e  : Integer=0;
+  buf: TDIByteArray=nil;
  begin
   for e:=0 to Length(FDisc[d].Entries)-1 do
    if FDisc[d].Entries[e].DirRef>=0 then Collect(FDisc[d].Entries[e].DirRef)
    else
     if(FDisc[d].Entries[e].ShortFileType='PRG')
-    and(ExtractCDRFile(GetParent(d)+DirSep+FDisc[d].Entries[e].Filename,buffer))
-    and(Length(buffer)>=2)then
+    and(ExtractCDRFile(GetParent(d)+DirSep+FDisc[d].Entries[e].Filename,buf))
+    and(Length(buf)>=2)then
     begin
      SetLength(names,n+1);
      SetLength(datas,n+1);
+     SetLength(types,n+1);
      names[n]:=StrToPet(FDisc[d].Entries[e].Filename);
-     datas[n]:=buffer;
+     datas[n]:=buf;
+     types[n]:=2;
      inc(n);
     end
     else inc(skipped);
@@ -1583,50 +1759,212 @@ begin
  if GetMajorFormatNumber<>diCommodore then exit;
  Collect(0);
  if n=0 then exit;
- //Header (64 bytes) and directory (32 bytes per file)
- SetLength(hdr,64+n*32);
- for i:=0 to Length(hdr)-1 do hdr[i]:=0;
- name:=nil;
- for i:=1 to Length('C64S tape image file') do
-  hdr[i-1]:=Ord(('C64S tape image file')[i]);
- hdr[$20]:=$01; hdr[$21]:=$01;           //Version
- hdr[$22]:=n AND $FF; hdr[$23]:=n shr 8; //Directory entries
- hdr[$24]:=n AND $FF; hdr[$25]:=n shr 8; //Entries used
- name:=StrToPet(FPartitions[0].Name,24);
- for i:=0 to 23 do
-  if i<Length(name) then hdr[$28+i]:=name[i] else hdr[$28+i]:=$20;
- ofs:=Length(hdr);
- for i:=0 to n-1 do
- begin
-  j:=64+i*32;
-  start:=datas[i][0]+datas[i][1]*$100;
-  hdr[j+0]:=1;    //Normal tape file
-  hdr[j+1]:=$82;  //PRG
-  hdr[j+2]:=start AND $FF;
-  hdr[j+3]:=start shr 8;
-  hdr[j+4]:=(start+Cardinal(Length(datas[i]))-2)AND $FF;
-  hdr[j+5]:=((start+Cardinal(Length(datas[i]))-2)shr 8)AND $FF;
-  hdr[j+8] :=ofs AND $FF;
-  hdr[j+9] :=(ofs shr 8)AND $FF;
-  hdr[j+10]:=(ofs shr 16)AND $FF;
-  hdr[j+11]:=(ofs shr 24)AND $FF;
-  for start:=0 to 15 do
-   if start<Cardinal(Length(names[i])) then hdr[j+16+start]:=names[i][start]
-                                       else hdr[j+16+start]:=$20;
-  inc(ofs,Length(datas[i])-2);
- end;
+ buffer:=BuildT64(StrToPet(FPartitions[0].Name,24),names,datas,types);
  try
   F:=TFileStream.Create(filename,fmCreate OR fmShareDenyNone);
   try
-   F.Write(hdr[0],Length(hdr));
-   for i:=0 to n-1 do
-    if Length(datas[i])>2 then F.Write(datas[i][2],Length(datas[i])-2);
+   F.Write(buffer[0],Length(buffer));
    Result:=True;
   finally
    F.Free;
   end;
  except
   Result:=False;
+ end;
+end;
+
+{-------------------------------------------------------------------------------
+Is the open image a T64 tape file?
+-------------------------------------------------------------------------------}
+function TDiscImage.CDRIsTape: Boolean;
+begin
+ Result:=(GetMajorFormatNumber=diCommodore)and(GetMinorFormatNumber=5);
+end;
+
+{-------------------------------------------------------------------------------
+Identify a T64 tape file ("C64S tape image file", "C64 tape image file"...)
+-------------------------------------------------------------------------------}
+function TDiscImage.ID_T64: Boolean;
+var
+ sig: String='';
+ i  : Integer=0;
+begin
+ Result:=False;
+ if GetDataLength<64 then exit;
+ for i:=0 to 31 do sig:=sig+Chr(ReadByte(i));
+ if(Copy(sig,1,3)='C64')and(Pos('TAPE',UpperCase(sig))>0)then
+ begin
+  ResetVariables;
+  FFormat:=diCommodore<<4+5;
+  Result:=True;
+ end;
+end;
+
+{-------------------------------------------------------------------------------
+Read the files of a T64. Many T64s have a wrong header (entries used, end
+address), so this goes by what is actually in the file, as VICE does.
+datas[] are given as PRGs (load address first). Returns the number of files.
+-------------------------------------------------------------------------------}
+function TDiscImage.CDRTapeParse(var names,datas: TDIByteArrayList;
+                                 var types: TDIByteArray): Integer;
+var
+ size  : Cardinal=0;
+ maxe  : Integer=0;
+ i     : Integer=0;
+ j     : Integer=0;
+ k     : Integer=0;
+ e     : Cardinal=0;
+ n     : Integer=0;
+ start : Cardinal=0;
+ endA  : Cardinal=0;
+ off   : Cardinal=0;
+ len   : Int64=0;
+ next  : Cardinal=0;
+ t     : Byte=0;
+ offs  : array of Cardinal=nil;
+ lens  : array of Int64=nil;
+ starts: array of Cardinal=nil;
+ nm    : TDIByteArray=nil;
+begin
+ names:=nil;
+ datas:=nil;
+ types:=nil;
+ Result:=0;
+ size:=GetDataLength;
+ if size<64 then exit;
+ maxe:=Read16b($22);
+ if maxe=0 then maxe:=Read16b($24);
+ if maxe>(Integer(size)-64)div 32 then maxe:=(Integer(size)-64)div 32;
+ n:=0;
+ for i:=0 to maxe-1 do
+ begin
+  e:=64+Cardinal(i)*32;
+  if ReadByte(e)=0 then continue; //Empty entry
+  start:=Read16b(e+2);
+  endA :=Read16b(e+4);
+  off  :=Read32b(e+8);
+  if(off<64)or(off>=size)then continue;
+  //Name: 16 bytes, padded with spaces (or shifted spaces)
+  nm:=nil;
+  SetLength(nm,16);
+  for j:=0 to 15 do nm[j]:=ReadByte(e+16+Cardinal(j));
+  k:=16;
+  while(k>0)and((nm[k-1]=$20)or(nm[k-1]=$A0))do dec(k);
+  SetLength(nm,k);
+  t:=ReadByte(e+1)AND $07;
+  if(t=0)or(t>3)then t:=2; //PRG if unknown (T64s often have 0 here)
+  SetLength(names,n+1);
+  SetLength(types,n+1);
+  SetLength(offs,n+1);
+  SetLength(lens,n+1);
+  SetLength(starts,n+1);
+  names[n] :=nm;
+  types[n] :=t;
+  offs[n]  :=off;
+  starts[n]:=start;
+  lens[n]  :=Int64(endA)-Int64(start);
+  inc(n);
+ end;
+ //Check the lengths against where the next file starts, and the file size
+ for i:=0 to n-1 do
+ begin
+  next:=size;
+  for j:=0 to n-1 do
+   if(offs[j]>offs[i])and(offs[j]<next)then next:=offs[j];
+  len:=lens[i];
+  if(len<=0)or(offs[i]+len>next)then len:=next-offs[i];
+  lens[i]:=len;
+ end;
+ SetLength(datas,n);
+ for i:=0 to n-1 do
+ begin
+  SetLength(datas[i],lens[i]+2);
+  datas[i][0]:=starts[i]AND $FF;
+  datas[i][1]:=starts[i]shr 8;
+  for j:=0 to lens[i]-1 do datas[i][j+2]:=ReadByte(offs[i]+Cardinal(j));
+ end;
+ Result:=n;
+end;
+
+{-------------------------------------------------------------------------------
+Replace the T64 with these files (a clean header), and read it again
+-------------------------------------------------------------------------------}
+procedure TDiscImage.CDRTapeStore(const names,datas: TDIByteArrayList;
+                                  const types: TDIByteArray);
+var
+ ttl : TDIByteArray=nil;
+ buffer: TDIByteArray=nil;
+ i     : Integer=0;
+begin
+ //Keep the tape name as it is
+ SetLength(ttl,24);
+ for i:=0 to 23 do
+  if GetDataLength>=64 then ttl[i]:=ReadByte($28+i) else ttl[i]:=$20;
+ buffer:=BuildT64(ttl,names,datas,types);
+ SetDataLength(Length(buffer));
+ for i:=0 to Length(buffer)-1 do WriteByte(buffer[i],i);
+ ReadCDRDisc;
+end;
+
+{-------------------------------------------------------------------------------
+Read a T64 into the (single, flat) directory
+-------------------------------------------------------------------------------}
+procedure TDiscImage.CDRReadTape;
+var
+ names: TDIByteArrayList=nil;
+ datas: TDIByteArrayList=nil;
+ types: TDIByteArray=nil;
+ ttl: TDIByteArray=nil;
+ n    : Integer=0;
+ i    : Integer=0;
+ k    : Integer=0;
+ nm   : String='';
+ E    : TDirEntry;
+begin
+ FDisc:=nil;
+ SetLength(FDisc,1);
+ ResetDir(FDisc[0]);
+ FPartitions[0].DirSep:='\';
+ FHasDirs:=False;
+ //Tape name
+ SetLength(ttl,24);
+ for i:=0 to 23 do ttl[i]:=ReadByte($28+i);
+ k:=24;
+ while(k>0)and((ttl[k-1]=$20)or(ttl[k-1]=$A0)or(ttl[k-1]=0))do dec(k);
+ SetLength(ttl,k);
+ FPartitions[0].Name:=PetToStr(ttl);
+ Fdisctitle:=FPartitions[0].Name;
+ FPartitions[0].TotalSize:=GetDataLength;
+ FPartitions[0].FreeSpace:=0;
+ free_space_map:=nil;
+ FDisc[0].Directory:=FPartitions[0].RootName;
+ FDisc[0].Title    :=FPartitions[0].RootName;
+ FDisc[0].Parent   :=-1;
+ FDisc[0].BeenRead :=True;
+ n:=CDRTapeParse(names,datas,types);
+ SetLength(FDisc[0].Entries,0);
+ for i:=0 to n-1 do
+ begin
+  ResetDirEntry(E);
+  //Tapes can have two files of the same name: these are told apart here
+  nm:=PetToStr(names[i]);
+  k:=1;
+  while CDRNameUsed(Self,0,nm,i) do
+  begin
+   inc(k);
+   nm:=PetToStr(names[i])+' #'+IntToStr(k);
+  end;
+  E.Parent       :=FDisc[0].Directory;
+  E.Filename     :=nm;
+  E.ShortFileType:=LeftStr(CDRFileTypes[types[i]],3);
+  E.Filetype     :=Copy(CDRFileTypes[types[i]],4);
+  E.Attributes   :='C';
+  E.Length       :=Length(datas[i]);
+  E.Track        :=0;
+  E.Sector       :=i; //Which file on the tape
+  E.DirRef       :=-1;
+  SetLength(FDisc[0].Entries,i+1);
+  FDisc[0].Entries[i]:=E;
  end;
 end;
 

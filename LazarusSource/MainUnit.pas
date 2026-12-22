@@ -5393,6 +5393,7 @@ begin
   case Image.MinorFormatNumber of
    1,4: index:=2;
    2  : index:=3;
+   5  : index:=4; //T64
   else  index:=1;
   end;
  end;
@@ -5429,7 +5430,9 @@ begin
    if ext='.d81' then target:=2;
    if ext='.t64' then target:=3;
    if target<0 then target:=SaveImage.FilterIndex-1;
-   if target<>Image.MinorFormatNumber mod 3 then
+   //Same type as the open image? Then it is just saved
+   if Image.MinorFormatNumber=5 then index:=3 else index:=Image.MinorFormatNumber mod 3;
+   if target<>index then
    begin
     if target=3 then ok:=Image.SaveT64(SaveImage.FileName,skipped)
                 else ok:=Image.SaveCDRAs(SaveImage.FileName,target,skipped);

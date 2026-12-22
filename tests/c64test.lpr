@@ -137,6 +137,64 @@ begin
  I.Free;
 end;
 
+{T64: a tape with a bad header (as many are) is read right, then edited}
+procedure Tape;
+var I,J: TDiscImage; t,b,g1,g2,intro: TDIByteArray; k,e,sk: Integer; n: String;
+ procedure Entry(i,typ,start,off: Integer;name: String;pad: Byte);
+ var q: Integer;
+ begin
+  e:=64+i*32;
+  t[e]:=1; t[e+1]:=typ;
+  t[e+2]:=start AND $FF; t[e+3]:=start shr 8;
+  t[e+4]:=$C6; t[e+5]:=$C3;          //The well known wrong end address
+  t[e+8]:=off AND $FF; t[e+9]:=off shr 8;
+  for q:=0 to 15 do
+   if q<Length(name) then t[e+16+q]:=Ord(name[q+1]) else t[e+16+q]:=pad;
+ end;
+ procedure AddData(const d: TDIByteArray);
+ var q,l: Integer;
+ begin
+  l:=Length(t); SetLength(t,l+Length(d)-2);
+  for q:=2 to Length(d)-1 do t[l+q-2]:=d[q];
+ end;
+begin
+ WriteLn('== t64');
+ g1:=Data(5002,11); g1[0]:=$01; g1[1]:=$08;
+ intro:=Data(779,12); intro[0]:=$00; intro[1]:=$10;
+ g2:=Data(302,13); g2[0]:=$00; g2[1]:=$C0;
+ SetLength(t,64+30*32);
+ for k:=0 to Length(t)-1 do t[k]:=0;
+ n:='C64S tape file';
+ for k:=1 to Length(n) do t[k-1]:=Ord(n[k]);
+ t[$22]:=30; t[$24]:=1;                //Says 1 file is used: there are 3
+ for k:=0 to 23 do t[$28+k]:=$20;
+ t[$28]:=Ord('M'); t[$29]:=Ord('Y');
+ Entry(0,$82,$0801,Length(t),'GAME',$20);
+ Entry(1,$00,$1000,Length(t)+5000,'INTRO',$A0);   //No file type, shifted spaces
+ Entry(2,$82,$C000,Length(t)+5000+777,'GAME',$20); //Same name as the first
+ AddData(g1); AddData(intro); AddData(g2);
+ Save('t64_broken.t64',t);
+ I:=TDiscImage.Create;
+ Check(I.LoadFromFile(Dir+'t64_broken.t64'),'opens a T64 with a bad header');
+ Check(Length(I.Disc[0].Entries)=3,'finds all 3 files');
+ Check(I.ExtractFile('$\GAME',b,0) and (Length(b)=5002) and (CompareByte(b[0],g1[0],5002)=0),'first file');
+ Check(I.ExtractFile('$\INTRO',b,0) and (Length(b)=779) and (CompareByte(b[0],intro[0],779)=0),'second file');
+ Check(I.ExtractFile('$\GAME #2',b,0) and (Length(b)=302) and (CompareByte(b[0],g2[0],302)=0),'same name, told apart');
+ Check(I.DeleteFile('$\INTRO'),'delete');
+ n:='LEVEL2';
+ Check(I.RenameFile('$\GAME #2',n)>=0,'rename');
+ b:=Data(1000,14); Save('t64_added.bin',b);
+ Check(Put(I,'$','ADDED',b)>=0,'add');
+ Check(I.SaveToFile(Dir+'t64_edited.t64'),'save');
+ J:=TDiscImage.Create;
+ Check(J.LoadFromFile(Dir+'t64_edited.t64') and (Length(J.Disc[0].Entries)=3),'reload');
+ Check(J.ExtractFile('$\LEVEL2',b,0) and (Length(b)=302) and (CompareByte(b[0],g2[0],302)=0),'renamed file');
+ Check(J.SaveCDRAs(Dir+'t64_as.d64',0,sk) and (sk=0),'save as d64');
+ Save('t64_GAME.bin',g1); Save('t64_LEVEL2.bin',g2);
+ J.Free;
+ I.Free;
+end;
+
 begin
  Dir:=IncludeTrailingPathDelimiter(ParamStr(1));
  ForceDirectories(Dir);
@@ -147,5 +205,6 @@ begin
  Stress(1,'d71');
  Stress(2,'d81');
  Parts;
+ Tape;
  if Fail then ExitCode:=3;
 end.
