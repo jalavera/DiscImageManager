@@ -46,6 +46,7 @@ type
 //Define the TDIByteArray - saves using the System.Types unit for TByteDynArray
  TDIByteArray = array of Byte;
  TCDRList     = array of Cardinal; //Commodore: list of t/s (t*256+s) or offsets
+ TDIByteArrayList = array of TDIByteArray;
 //Type of file header for DSK
  TDSKHeaderType = (diNone,diSOFT968,diPLUS3DOS,diOther);
 //Map or FAT type
@@ -792,6 +793,12 @@ type
   function CDREntryOf(d: Integer;var pd,pe: Integer): Boolean;
   procedure CDRWritePartition(T,ntracks: Integer;const name: TDIByteArray);
   procedure CDRRemoveTree(d: Integer);
+  //Commodore T64 tape files
+  function CDRIsTape: Boolean;
+  function ID_T64: Boolean;
+  procedure CDRReadTape;
+  function CDRTapeParse(var names,datas: TDIByteArrayList;var types: TDIByteArray): Integer;
+  procedure CDRTapeStore(const names,datas: TDIByteArrayList;const types: TDIByteArray);
   //Sinclair Spectrum +3/Amstrad Routines
   function ID_Sinclair: Boolean;
   function ReadSinclairDisc: Boolean;
