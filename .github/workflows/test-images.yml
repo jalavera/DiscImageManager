@@ -33,6 +33,12 @@ jobs:
             grep -v 'progress:' "build/$name.log" | head -400
           done
           exit $status
+      - name: Commodore images (checked with VICE's c1541)
+        run: |
+          sudo apt-get install -y -q --no-install-recommends vice
+          fpc -FuLazarusSource -FEbuild tests/c64test.lpr
+          ./build/c64test build/c64
+          bash tests/c64check.sh build/c64
 
   # The same tests with a 32 bit Windows build, as the 32 bit code paths differ
   test-win32:

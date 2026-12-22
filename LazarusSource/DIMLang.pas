@@ -32,7 +32,11 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..430,0..1] of String = (
+ Pairs: array[0..434,0..1] of String = (
+  ('Tape image','Imatge de cinta'),
+  ('Could not save','No s''ha pogut desar'),
+  ('file(s) could not be copied to the new image','fitxer(s) no s''han pogut copiar a la imatge nova'),
+  ('(folders only fit on a 1581; a tape only holds PRG files)','(les carpetes només caben en un 1581; una cinta només admet fitxers PRG)'),
   ('  Application Styling','  Aparença de l''aplicació'),
   ('  Columns','  Columnes'),
   ('  DFS Validation','  Validació DFS'),
