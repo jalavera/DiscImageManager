@@ -135,7 +135,7 @@ const
  SUB : array[0..$C] of array[0..15] of String =
  (('Acorn SSD','Acorn DSD','Watford SSD','Watford DSD','','Acorn/Watford DSD','','Watford/Acorn DSD','','','','','','','',''),
   ('S','M','L','D','E','E+','F','F+','','','','','','','Hybrid','Hard Disc'),
-  ('1541','1571','1581','1541 40 Track','1571 80 Track','','','','','','','','','','',''),
+  ('1541','1571','1581','1541 40 Track','1571 80 Track','T64 Tape','','','','','','','','','',''),
   ('','Extended','','','','','','','','','','','','','',''),
   ('DD','HD','','','','','','','','','','','','','','Hard Disc'),
   ('','','','','','','','','','','','','','','',''),
@@ -184,7 +184,7 @@ const
  EXT : array[0..$C] of array[0..15] of String =
  (('ssd','dsd','ssd','dsd','','dsd','','dsd','','','','','','','',''),//DFS
   ('ads','adm','adl','adf','adf','adf','adf','adf','','','','','','','dat','hdf'),//ADFS
-  ('d64','d71','d81','d64','d71','','','','','','','','','','',''),//Commodore 64
+  ('d64','d71','d81','d64','d71','t64','','','','','','','','','',''),//Commodore 64
   ('','dsk','','','','','','','','','','','','','','hdf'),//Sinclair Spectrum
   ('adf','adf','','','','','','','','','','','','','','hdf'),//Commodore Amiga
   ('uef','','','','','','','','','','','','','','',''),//CFS
@@ -237,7 +237,7 @@ begin
  //DFS: There will be multiple partitions
  //C64: Minor format will not be a 1541
  Result:=((GetMajorFormatNumber=diAcornDFS) AND(Length(FPartitions)=2))
-       or((GetMajorFormatNumber=diCommodore)AND(GetMinorFormatNumber<>0)and(GetMinorFormatNumber<>3))
+       or((GetMajorFormatNumber=diCommodore)AND(GetMinorFormatNumber in [1,2,4]))
        or((GetMajorFormatNumber=diSinclair) AND(FDSD));
 end;
 
