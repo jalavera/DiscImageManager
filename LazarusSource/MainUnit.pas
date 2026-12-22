@@ -35,7 +35,7 @@ uses
   SysUtils,Classes,DiscImage,Global,StrUtils,HexDumpUnit,
   {$IFNDEF DIMCONSOLE}Graphics,Controls,Forms,Dialogs,StdCtrls,ExtCtrls,Buttons,
   ComCtrls,Menus,DateUtils,ImgList,Clipbrd,FPImage,IntfGraphics,
-  ActnList,GraphType,DateTimePicker,Types,RFSDetailUnit,{$ENDIF}
+  ActnList,GraphType,DateTimePicker,Types,RFSDetailUnit,SaveDlgName,{$ENDIF}
   GJHCustomComponents,fpjson{,DiscImageHelper};
 
 type
@@ -310,6 +310,8 @@ type
   procedure FileTypeClick(Sender: TObject);
   procedure btn_NewImageClick(Sender: TObject);
   procedure btn_SaveImageClick(Sender: TObject);
+  procedure SaveImageTypeChange(Sender: TObject);
+  function SaveFilterExt(index: Integer): String;
   procedure AttributeChangeClick(Sender: TObject);
   procedure RenameFile1Click(Sender: TObject);
   procedure DeleteFile1Click(Sender: TObject);
@@ -5363,6 +5365,53 @@ end;
 {------------------------------------------------------------------------------}
 //Save the Image to disc
 {------------------------------------------------------------------------------}
+{------------------------------------------------------------------------------}
+//The extension (e.g. '.d64') of a filter in the save dialogue (1 = the first)
+{------------------------------------------------------------------------------}
+function TMainForm.SaveFilterExt(index: Integer): String;
+var
+ parts: TStringArray=nil;
+begin
+ Result:='';
+ parts:=SaveImage.Filter.Split('|');
+ if(index<1)or(index*2-1>=Length(parts))then exit;
+ Result:=Trim(parts[index*2-1]);
+ if Pos(';',Result)>0 then Result:=LeftStr(Result,Pos(';',Result)-1);
+ if LeftStr(Result,1)='*' then Result:=Copy(Result,2);
+ if(Result='.*')or(Result='')or(Result[1]<>'.')then Result:='';
+end;
+
+{------------------------------------------------------------------------------}
+//The file type has been changed in the save dialogue: change the extension of
+//the name to match (unless it has an extension that is not one of the types)
+{------------------------------------------------------------------------------}
+procedure TMainForm.SaveImageTypeChange(Sender: TObject);
+var
+ newext: String='';
+ fname : String='';
+ ext   : String='';
+ known : Boolean=False;
+ i     : Integer=0;
+begin
+ newext:=SaveFilterExt(SaveImage.FilterIndex);
+ if newext='' then exit;
+ SaveImage.DefaultExt:=newext;
+ //macOS does not change the name shown, so do it here
+ if GetSaveDialogName(fname) then
+ begin
+  ext:=ExtractFileExt(fname);
+  known:=ext='';
+  i:=1;
+  while(SaveFilterExt(i)<>'')and(not known)do
+  begin
+   if LowerCase(SaveFilterExt(i))=LowerCase(ext) then known:=True;
+   inc(i);
+  end;
+  if known then
+   SetSaveDialogName(LeftStr(fname,Length(fname)-Length(ext))+newext);
+ end;
+end;
+
 procedure TMainForm.btn_SaveImageClick(Sender: TObject);
 var
  renamed  : Boolean=False;
@@ -5412,9 +5461,21 @@ begin
  SaveImage.Options:=SaveImage.Options+[ofOverwritePrompt];
  //Point it at the same directory from whence it was opened
  SaveImage.InitialDir:=pathname;
+ //Change the extension when another type is chosen
+ SaveImage.OnTypeChange:=@SaveImageTypeChange;
  //Show the dialogue
- If SaveImage.Execute then
+ ok:=SaveImage.Execute;
+ SaveImage.OnTypeChange:=nil;
+ If ok then
  begin
+  //If the name still has the extension first suggested, but another type
+  //was chosen, the type chosen wins (in case the name was not changed)
+  if(Image.MajorFormatNumber=diCommodore)
+  and(LowerCase(ExtractFileExt(SaveImage.FileName))='.'+LowerCase(ext))
+  and(SaveFilterExt(SaveImage.FilterIndex)<>'')
+  and(SaveImage.FilterIndex<>index)then
+   SaveImage.FileName:=ChangeFileExt(SaveImage.FileName,
+                                     SaveFilterExt(SaveImage.FilterIndex));
   //'No long filenames on DOS images': the whole image is saved as 8.3 only
   renamed:=False;
   if(FDOSUseSFN)and(Image.MajorFormatNumber=diDOSPlus)then
