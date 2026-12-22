@@ -656,7 +656,8 @@ begin
   diAcornDFS : exit;//Can't create directories on DFS
   diAcornADFS:      //Create directory on ADFS
     Result:=CreateADFSDirectory(filename,parent,attributes);
-  diCommodore: exit;//Can't create directories on Commodore
+  diCommodore:      //Create directory (partition) on a Commodore 1581
+    Result:=CreateCDRDirectory(filename,parent,attributes);
   diSinclair : exit;//Can't create directories on Sinclair/Amstrad
   diAmiga    :      //Create directory on AmigaDOS
     Result:=CreateAmigaDirectory(filename,parent,attributes);
@@ -783,7 +784,7 @@ begin
  begin
   SetLength(Path,0);
   //Explode the pathname into an array, without the '.'
-  if(GetMajorFormatNumber<>diAcornDFS)and(GetMajorFormatNumber<>diCommodore)then //Not DFS or Commodore
+  if GetMajorFormatNumber<>diAcornDFS then //Not DFS
   begin
    if(GetMajorFormatNumber=diAcornADFS)and(FDOSPresent)
    and(LeftStr(filename,Length(dosrootname))=dosrootname)then//Is this on a DOS Partition of an ADFS?
@@ -815,25 +816,13 @@ begin
      Path[1]:=filename;
    end;
   end;
-  if GetMajorFormatNumber=diCommodore then //Commodore is similar to DFS
-  begin
-   //So should only be 2 entries
-   SetLength(Path,2);
-   //But supplied filename may not contain the root
-   if Pos(FPartitions[0].RootName+FPartitions[0].DirSep,filename)>0 then
+  if GetMajorFormatNumber=diCommodore then //Commodore: the root may be missing
+   if UpperCase(Path[0])<>UpperCase(FPartitions[0].RootName) then
    begin
-    //Root name
-    Path[0]:=Copy(filename,0,Pos(FPartitions[0].RootName+FPartitions[0].DirSep,filename));
-    //And filename
-    Path[1]:=Copy(filename,Pos(FPartitions[0].RootName+FPartitions[0].DirSep,filename)
-                          +Length(FPartitions[0].RootName)+Length(FPartitions[0].DirSep),Length(filename));
-   end
-   else
-   begin
+    SetLength(Path,Length(Path)+1);
+    for i:=Length(Path)-1 downto 1 do Path[i]:=Path[i-1];
     Path[0]:=FPartitions[0].RootName;
-    Path[1]:=filename;
    end;
-  end;
   //If there is a path, then follow it
   if Length(Path)>0 then
   begin
@@ -2088,12 +2077,13 @@ begin
    extsep:='.';
    //Get the filename
    Result:=FDisc[dir].Entries[entry].Filename;
-   //Convert BBC chars to PC
-   BBCtoWin(Result);
+   //Convert BBC chars to PC (not Commodore names, which are already readable)
+   if GetMajorFormatNumber<>diCommodore then BBCtoWin(Result);
    //Replace any non-valid characters
    ValidateWinFilename(Result);
-   //Add the filetype to the end, if any (but not directories)
-   if FAppendFiletype then
+   //Add the filetype to the end, if any (but not directories). Always for
+   //Commodore, as emulators go by the .prg/.seq extension
+   if(FAppendFiletype)or(GetMajorFormatNumber=diCommodore)then
     if (FDisc[dir].Entries[entry].ShortFileType<>'')
     and(FDisc[dir].Entries[entry].DirRef=-1) then
     begin
@@ -2109,6 +2099,8 @@ begin
      Result:=Trim(Result);
      //Create the new extension
      Lext  :=extsep+FDisc[dir].Entries[entry].ShortFileType;
+     //Commodore: .prg, .seq, .usr, as emulators expect
+     if GetMajorFormatNumber=diCommodore then Lext:=LowerCase(Lext);
      //Add it to the end, if it is different to what is there
      if LowerCase(RightStr(Result,Length(Lext)))<>LowerCase(Lext) then
       Result:=Result+Lext;

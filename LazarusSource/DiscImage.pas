@@ -45,6 +45,7 @@ uses Classes,Math,crc,ZStream,StrUtils,SysUtils,Zipper,DateUtils,md5,fpjson,DOM,
 type
 //Define the TDIByteArray - saves using the System.Types unit for TByteDynArray
  TDIByteArray = array of Byte;
+ TCDRList     = array of Cardinal; //Commodore: list of t/s (t*256+s) or offsets
 //Type of file header for DSK
  TDSKHeaderType = (diNone,diSOFT968,diPLUS3DOS,diOther);
 //Map or FAT type
@@ -140,6 +141,8 @@ type
  procedure ResetFileEntry(var fileentry: TFileEntry);
  procedure ValidateWinFilename(var f: String);
  procedure WintoBBC(var f: String);
+ function PetToStr(const b: TDIByteArray): String;
+ function StrToPet(s: String;maxlen: Integer=16): TDIByteArray;
  //Some constants
  const
   //Major formats are 12 bits, with the minor format being the bottom 4 bits
@@ -756,18 +759,39 @@ type
   function ReadCDRDisc: Boolean;
   function FormatCDR(minor: Byte): Boolean;
   procedure CDRFreeSpaceMap;
-  procedure CDRSetClearBAM(track,sector: Byte; used: Boolean);
   function UpdateCDRDiscTitle(title: String): Boolean;
   function ExtractCDRFile(filename: String; var buffer:TDIByteArray): Boolean;
-  function WriteCDRFile(file_details: TDirEntry;
+  function WriteCDRFile(var file_details: TDirEntry;
                                              var buffer: TDIByteArray): Integer;
-  procedure UpdateCDRCat;
-  function CDRFindNextSector(var track,sector: Byte): Boolean;
-  function CDRFindNextTrack(var track,sector: Byte): Boolean;
   function RenameCDRFile(oldfilename: String;var newfilename: String):Integer;
   function DeleteCDRFile(filename: String):Boolean;
   function UpdateCDRFileAttributes(filename,attributes: String): Boolean;
+  function CreateCDRDirectory(dirname,parent,attributes: String): Integer;
   function CDRReport{(CSV: Boolean)}: TStringList;
+  //Commodore helpers
+  function CDRKind: Byte;
+  function CDRTracks: Integer;
+  function CDRSecs(t: Integer): Integer;
+  function CDROff(t,s: Integer): Cardinal;
+  function CDRValidTS(t,s: Integer): Boolean;
+  function CDRSysTrack(d: Integer): Integer;
+  procedure CDRDirRange(d: Integer;var first,last: Integer);
+  function CDRBamPtr(d,t: Integer;var cnt,bits: Cardinal): Boolean;
+  function CDRBamFree(d,t,s: Integer): Boolean;
+  procedure CDRBamSet(d,t,s: Integer;used: Boolean);
+  function CDRTrackAllFree(d,t: Integer): Boolean;
+  function CDRDirFreeBlocks(d: Integer): Integer;
+  function CDRDirSlots(d: Integer): TCDRList;
+  function CDRFindSlot(d: Integer;const E: TDirEntry): Integer;
+  function CDRNewSlot(d: Integer): Integer;
+  function CDRIsPartition(d,t,s,blocks: Integer): Boolean;
+  procedure CDRReadDir(d: Integer);
+  function CDRChain(t,s: Integer;var len: Cardinal): TCDRList;
+  function CDRAllocate(d,blocks: Integer): TCDRList;
+  function CDRGrowPartition(d,tracks: Integer): Boolean;
+  function CDREntryOf(d: Integer;var pd,pe: Integer): Boolean;
+  procedure CDRWritePartition(T,ntracks: Integer;const name: TDIByteArray);
+  procedure CDRRemoveTree(d: Integer);
   //Sinclair Spectrum +3/Amstrad Routines
   function ID_Sinclair: Boolean;
   function ReadSinclairDisc: Boolean;
@@ -1073,6 +1097,8 @@ type
   function RootName(part: Integer=0): String;
   function SaveFilter(var FilterIndex: Integer;thisformat: Integer=-1):String;
   function SaveToFile(filename: String;uncompress: Boolean=False): Boolean;
+  function SaveCDRAs(filename: String;minor: Byte;var skipped: Integer): Boolean;
+  function SaveT64(filename: String;var skipped: Integer): Boolean;
   function SeparatePartition(side: Cardinal;filename: String=''): Boolean;
   function TimeStampFile(filename: String;newtimedate: TDateTime): Boolean;
   function Title(partition: Cardinal):String;

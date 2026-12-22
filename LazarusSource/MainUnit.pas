@@ -1315,10 +1315,26 @@ var
    filetype :='';
    timestamp:=0;
    //Does the filename contain the filetype?
+   //Commodore: only a Commodore file type (.prg, .seq...) is taken off the
+   //name, anything else (e.g. README.TXT) stays part of it
+   if Image.MajorFormatNumber=diCommodore then
+   begin
+    i:=Length(importfilename);
+    while(i>0)and(importfilename[i]<>'.')and(importfilename[i]<>',')do dec(i);
+    if i>0 then
+    begin
+     temp:=LowerCase(Copy(importfilename,i+1));
+     if(temp='prg')or(temp='seq')or(temp='usr')or(temp='del')or(temp='rel')then
+     begin
+      filetype:=UpperCase(temp);
+      importfilename:=LeftStr(importfilename,i-1);
+     end;
+    end;
+   end
+   else
    if ((Pos(',',importfilename)>0)
    or  (Pos('.',importfilename)>0))
    and((Image.MajorFormatNumber=diAcornADFS)      //ADFS
-   or  (Image.MajorFormatNumber=diCommodore)      //Commodore
    or  (Image.MajorFormatNumber=diSpark))then     //!Spark
    begin
     i:=Length(importfilename);
@@ -1422,8 +1438,10 @@ var
     //If root, remove the directory specifier
     if(importfilename[2]=Image.DirSep)and(importfilename[1]='$')then
      importfilename:=RightStr(importfilename,Length(importfilename)-2);
-    //Convert a Windows filename to a BBC filename
-    WinToBBC(importfilename);
+    //Convert a Windows filename to a BBC filename (Commodore names are
+    //converted to PETSCII when they are written)
+    if Image.MajorFormatNumber<>diCommodore then WinToBBC(importfilename)
+    else importfilename:=PetToStr(StrToPet(importfilename));
     //Check to make sure that a DFS directory hasn't been changed
     if((Image.MajorFormatNumber=diAcornDFS)
      or(Image.MajorFormatNumber=diAcornADFS)
@@ -1431,8 +1449,9 @@ var
      or(Image.MajorFormatNumber=diAcornFS))
     and(importfilename[2]='/')then
      importfilename[2]:=Image.DirSep;
-    //Remove any spaces, unless it is a big directory
-    if Image.Partitions[0].DirType<>diADFSBigDir then
+    //Remove any spaces, unless it is a big directory (or Commodore)
+    if(Image.Partitions[0].DirType<>diADFSBigDir)
+    and(Image.MajorFormatNumber<>diCommodore)then
      importfilename:=ReplaceStr(importfilename,' ','_');
    end;
    //Setup the record
@@ -1452,6 +1471,7 @@ var
     or(Image.MajorFormatNumber=diSpark)     //And Spark
     or(Image.MajorFormatNumber=diAcornFS)   //And Acorn FS
     or(Image.MajorFormatNumber=diAmiga)     //And Amiga
+    or(Image.MajorFormatNumber=diCommodore) //And Commodore (1581 partitions)
     or(Image.MajorFormatNumber=diDOSPlus)then//And DOS Plus
      if(DirList.Selected.Text='$')
      or(DirList.Selected.Text='AFS$')
@@ -5350,6 +5370,9 @@ var
  filename : String='';
  pathname : String='';
  index    : Integer=0;
+ target   : Integer=-1;
+ skipped  : Integer=0;
+ ok       : Boolean=False;
 begin
  WriteToDebug('MainForm.btn_SaveImageClick');
  //Remove the existing part of the original filename
@@ -5362,6 +5385,17 @@ begin
  index:=0;
  SaveImage.Filter:=Image.SaveFilter(index);
  if index=0 then index:=1;
+ //Commodore: can also be saved as one of the other disc types, or as a tape
+ if Image.MajorFormatNumber=diCommodore then
+ begin
+  SaveImage.Filter:='Commodore 1541 (*.d64)|*.d64|Commodore 1571 (*.d71)|*.d71|'
+                   +'Commodore 1581 (*.d81)|*.d81|'+_T('Tape image')+' (*.t64)|*.t64';
+  case Image.MinorFormatNumber of
+   1,4: index:=2;
+   2  : index:=3;
+  else  index:=1;
+  end;
+ end;
  SaveImage.FilterIndex:=index;
  //Populate the filename part of the dialogue
  //DOS images are raw sector dumps: optionally keep the original extension
@@ -5384,6 +5418,30 @@ begin
   renamed:=False;
   if(FDOSUseSFN)and(Image.MajorFormatNumber=diDOSPlus)then
    renamed:=Image.RemoveDOSLongFilenames;
+  //Commodore, as another type: the files are copied into a new image (or a
+  //tape file), and the open image is left as it is
+  if Image.MajorFormatNumber=diCommodore then
+  begin
+   ext:=LowerCase(ExtractFileExt(SaveImage.FileName));
+   target:=-1;
+   if ext='.d64' then target:=0;
+   if ext='.d71' then target:=1;
+   if ext='.d81' then target:=2;
+   if ext='.t64' then target:=3;
+   if target<0 then target:=SaveImage.FilterIndex-1;
+   if target<>Image.MinorFormatNumber mod 3 then
+   begin
+    if target=3 then ok:=Image.SaveT64(SaveImage.FileName,skipped)
+                else ok:=Image.SaveCDRAs(SaveImage.FileName,target,skipped);
+    if not ok then
+     ReportError(_T('Could not save')+' "'+SaveImage.FileName+'"')
+    else
+     if skipped>0 then
+      ShowInfo(IntToStr(skipped)+' '+_T('file(s) could not be copied to the new image')
+              +LineEnding+_T('(folders only fit on a 1581; a tape only holds PRG files)'));
+    exit;
+   end;
+  end;
   //Save the image
   Image.SaveToFile(SaveImage.FileName,FUEFCompress);
   Caption:=ApplicationTitle+' - '+ExtractFileName(Image.Filename);
@@ -5947,13 +6005,17 @@ begin
                 +NewImage.DirSep(NewImage.Disc[dir].Partition)
                 +newentry.Filename){$ENDIF};
  //Validate the filename, as it could be different across file systems
- if(newformat<>diAcornDFS)and(newformat<>curformat)then
+ if(newformat<>diAcornDFS)and(newformat<>curformat)
+ and(curformat<>diCommodore)then //Commodore names are converted when written
   WinToBBC(newentry.Filename);//Unless the systems are the same, but not DFS
- //DFS and C64 don't have directories, so the parent is the selected node
- if(newformat=diCommodore)or(newformat=diAcornDFS)then
+ //DFS and C64 (but not 1581) don't have directories, so the parent is the
+ //selected node
+ if((newformat=diCommodore)and(not NewImage.DirectoryCapable))
+ or(newformat=diAcornDFS)then
   newentry.Parent:=rootname;
- //If going to DFS or C64
- if(curformat=diAcornDFS)or(curformat=diCommodore)then
+ //If going to DFS or C64 (but not 1581)
+ if(curformat=diAcornDFS)
+ or((curformat=diCommodore)and(not Image.DirectoryCapable))then
  begin
   //If coming from ADFS, AFS or Amiga, and is inside a directory,
   //add the first letter of this.
@@ -8174,7 +8236,8 @@ begin
   begin
    //DOS may have had to change the name (e.g. to a short filename), so show
    //the name it actually has in the image
-   if Image.MajorFormatNumber=diDOSPlus then
+   if(Image.MajorFormatNumber=diDOSPlus)
+   or(Image.MajorFormatNumber=diCommodore)then
     if(pref>=0)and(pref<Length(Image.Disc))then
      if index<Length(Image.Disc[pref].Entries)then
       dirname:=Image.Disc[pref].Entries[index].Filename;
