@@ -39,6 +39,11 @@ jobs:
           fpc -FuLazarusSource -FEbuild tests/c64test.lpr
           ./build/c64test build/c64
           bash tests/c64check.sh build/c64
+      - name: ImageDisk, Teledisk and CFI floppy images
+        run: |
+          fpc -FuLazarusSource -FEbuild tests/cttest.lpr
+          python3 tests/mkimg.py tests/macfloppy.img.spec build/ct_floppy.img
+          python3 tests/ctcheck.py build/cttest build/ct_floppy.img build/ct
 
   # The same tests with a 32 bit Windows build, as the 32 bit code paths differ
   test-win32:

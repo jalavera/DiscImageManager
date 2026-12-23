@@ -47,6 +47,19 @@ type
  TDIByteArray = array of Byte;
  TCDRList     = array of Cardinal; //Commodore: list of t/s (t*256+s) or offsets
  TDIByteArrayList = array of TDIByteArray;
+ //A sector of a floppy disc image held in a container (IMD, TD0, CFI)
+ TCtSector = record
+  id,cyl,head : Byte;         //Sector ID: sector number, cylinder and head
+  size        : Cardinal;     //Size, in bytes
+  flags       : Byte;         //Bit 0 deleted, bit 1 data error, bit 2 not read
+  ofs         : Int64;        //Where it is in the raw image (-1 if not in it)
+  data        : TDIByteArray; //The data, when not in the raw image
+ end;
+ TCtTrack = record
+  cyl,head,mode: Byte;        //Physical cylinder and head, IMD mode
+  secs         : array of TCtSector; //In the order they are on the track
+ end;
+ TCtTrackList = array of TCtTrack;
 //Type of file header for DSK
  TDSKHeaderType = (diNone,diSOFT968,diPLUS3DOS,diOther);
 //Map or FAT type
@@ -439,6 +452,13 @@ type
   FTapNames     : TDIByteArrayList; //Commodore TAP: files decoded from the tape
   FTapDatas     : TDIByteArrayList;
   FTapLost      : Integer;      //Commodore TAP: blocks that could not be read
+  FCtKind       : Byte;         //Opened from a container: 0 none, 1 IMD, 2 TD0, 3 CFI
+  FCtTracks     : TCtTrackList; //Tracks and sectors of that container
+  FCtComment    : String;       //IMD/TD0 comment
+  FCtRawLen     : Int64;        //Length of the raw image made from it
+  FCtTrackLen   : Cardinal;     //CFI: bytes in a track
+  FCtUnknown    : Boolean;      //A floppy whose filing system is not known
+  FCtDamaged    : Boolean;      //The container file is damaged or ends early
   FDOSVolEntry  : Integer;      //Position of the volume name in the root (DOS)
   FDOSPartList  : array of TDOSMBRPart;//DOS partitions found in an MBR
   FDOSPartChoice: Integer;      //Which of those partitions is open
@@ -806,6 +826,17 @@ type
   procedure CDRReadTape;
   function CDRTapeParse(var names,datas: TDIByteArrayList;var types: TDIByteArray): Integer;
   procedure CDRTapeStore(const names,datas: TDIByteArrayList;const types: TDIByteArray);
+  //Floppy image containers: ImageDisk (IMD), Teledisk (TD0) and FDCOPY (CFI)
+  procedure CtClear;
+  function CtDecode(filename: String): Boolean;
+  function CtDecodeIMD: Boolean;
+  function CtDecodeTD0: Boolean;
+  function CtDecodeCFI: Boolean;
+  procedure CtAssemble;
+  function CtGeometry(var tracks: TCtTrackList;var tracklen: Cardinal): Boolean;
+  procedure CtCheckUnknown;
+  function CtEncodeIMD: TDIByteArray;
+  function CtEncodeCFI: TDIByteArray;
   //Commodore TAP files (raw tape)
   function CDRIsTap: Boolean;
   function ID_TAP: Boolean;
@@ -1118,6 +1149,17 @@ type
   function SaveToFile(filename: String;uncompress: Boolean=False): Boolean;
   function SaveCDRAs(filename: String;minor: Byte;var skipped: Integer): Boolean;
   function SaveT64(filename: String;var skipped: Integer): Boolean;
+  function SaveContainer(filename,ext: String): Boolean;
+  function CanSaveIMD: Boolean;
+  function CanSaveCFI: Boolean;
+  function ContainerExt: String;
+  property ContainerKind: Byte read FCtKind;
+  property ContainerTracks: TCtTrackList read FCtTracks;
+  property UnknownFloppy: Boolean read FCtUnknown;
+  property ContainerDamaged: Boolean read FCtDamaged;
+  function CtSectorData(t,s: Integer): TDIByteArray;
+  function CtSummary: String;
+  property ContainerComment: String read FCtComment;
   function SaveTAP(filename: String;platform: Byte;ntsc: Boolean;var skipped: Integer): Boolean;
   function CDRLoadAddress(filename: String): Integer;
   function CDRSetLoadAddress(filename: String;addr: Integer;var basic: Boolean): Integer;
@@ -1266,5 +1308,6 @@ sub units. This is so each filing system can have it's own methods.}
 {$INCLUDE 'DiscImage_Spark.pas'}    //Module for SparkFS
 {$INCLUDE 'DiscImage_DOSPlus.pas'}  //Module for Acorn DOS Plus
 {$INCLUDE 'DiscImage_ISO.pas'}      //Module for ISO
+{$INCLUDE 'DiscImage_Containers.pas'}//ImageDisk, Teledisk and CFI floppy images
 
 end.
