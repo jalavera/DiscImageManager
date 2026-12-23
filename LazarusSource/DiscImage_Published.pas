@@ -178,6 +178,8 @@ begin
  //Clear any previous load error (not reset by ResetVariables so it survives
  //the ResetVariables call inside IDImage)
  FLoadError:='';
+ //And any floppy image container (IMD, TD0, CFI) of the previous image
+ CtClear;
  {$IFDEF CPU64}
  //Release any backing store left over from a previous load
  CloseStream;
@@ -238,8 +240,12 @@ begin
    end
    else
    {$ENDIF}
+   begin
     //Read the file in
     FData:=Inflate(filename);
+    //ImageDisk, Teledisk or CFI? Then it becomes a raw image
+    CtDecode(filename);
+   end;
   //ID the image
   if(IDImage)and(readdisc)then ReadImage;
   //Return a true or false, depending on if FFormat is set.
@@ -369,6 +375,13 @@ begin
   filename:=LeftStr(filename,Length(filename)-Length(ext));
   filename:=filename+'.'+FormatToExt;
  end;
+ //Floppy image containers: ImageDisk and CFI (Teledisk can't be written)
+ ext:=LowerCase(ExtractFileExt(filename));
+ if(ext='.imd')or(ext='.cfi')or(ext='.td0')then
+ begin
+  Result:=SaveContainer(filename,ext);
+  exit;
+ end;
  if GetMajorFormatNumber<>diAcornUEF then //Not CFS
  begin
   //Create the stream
@@ -439,10 +452,45 @@ begin
 end;
 
 {-------------------------------------------------------------------------------
+Save as an ImageDisk (.imd) or FDCOPY (.cfi) file
+-------------------------------------------------------------------------------}
+function TDiscImage.SaveContainer(filename,ext: String): Boolean;
+var
+ buffer: TDIByteArray=nil;
+ F     : TFileStream=nil;
+begin
+ Result:=False;
+ if ext='.td0' then
+ begin
+  FLoadError:='Teledisk (.td0) images can not be written. Save as ImageDisk (.imd) instead.';
+  exit;
+ end;
+ if ext='.imd' then buffer:=CtEncodeIMD else buffer:=CtEncodeCFI;
+ if Length(buffer)=0 then
+ begin
+  FLoadError:='This image can not be saved in that format (only floppy discs).';
+  exit;
+ end;
+ try
+  F:=TFileStream.Create(filename,fmCreate OR fmShareDenyNone);
+  try
+   F.Write(buffer[0],Length(buffer));
+   Result:=True;
+  finally
+   F.Free;
+  end;
+ except
+  Result:=False;
+ end;
+ if Result then imagefilename:=filename;
+end;
+
+{-------------------------------------------------------------------------------
 Closes an image file
 -------------------------------------------------------------------------------}
 procedure TDiscImage.Close;
 begin
+ CtClear;
  {$IFDEF CPU64}
  //Release any streamed backing store (and temp file) before resetting
  CloseStream;
@@ -456,6 +504,7 @@ Create and format a new disc image
 function TDiscImage.FormatFDD(major: Word;minor: Byte;tracks: Byte=0): Boolean;
 begin
  Result:=False;
+ CtClear; //A new image has no container
  //Make sure the numbers are within bounds
  major :=major AND $FFF;
  minor :=minor AND $F;

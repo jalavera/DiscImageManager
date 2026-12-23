@@ -32,7 +32,10 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..449,0..1] of String = (
+ Pairs: array[0..452,0..1] of String = (
+  ('Compressed floppy image','Imatge de disquet comprimida'),
+  ('Teledisk (.td0) images can not be written. Save as ImageDisk (.imd) instead.','Les imatges Teledisk (.td0) no es poden desar. Desa-la com a ImageDisk (.imd).'),
+  ('This image can not be saved in that format (only floppy discs).','Aquesta imatge no es pot desar en aquest format (només disquets).'),
   ('another load address','una altra adreça de càrrega'),
   ('Closed','Tancat'),
   ('VIC-20 unexpanded','VIC-20 sense expansió'),

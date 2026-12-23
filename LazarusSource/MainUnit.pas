@@ -5464,6 +5464,24 @@ begin
  index:=0;
  SaveImage.Filter:=Image.SaveFilter(index);
  if index=0 then index:=1;
+ //Floppy discs can also be saved as ImageDisk or CFI (FDCOPY) files
+ if Image.MajorFormatNumber<>diCommodore then
+ begin
+  target:=Length(SaveImage.Filter.Split('|'))div 2;
+  if Image.CanSaveIMD then
+  begin
+   SaveImage.Filter:=SaveImage.Filter+'|ImageDisk (*.imd)|*.imd';
+   inc(target);
+   if Image.ContainerExt='imd' then index:=target;
+  end;
+  if Image.CanSaveCFI then
+  begin
+   SaveImage.Filter:=SaveImage.Filter+'|'+_T('Compressed floppy image')+' FDCOPY (*.cfi)|*.cfi';
+   inc(target);
+   if Image.ContainerExt='cfi' then index:=target;
+  end;
+  target:=-1;
+ end;
  //Commodore: can also be saved as one of the other disc types, or as a tape
  if Image.MajorFormatNumber=diCommodore then
  begin
@@ -5490,6 +5508,8 @@ begin
   if Length(ext)>1 then ext:=Copy(ext,2,Length(ext)) else ext:='img';
  end
  else ext:=Image.FormatExt;
+ //Opened from an ImageDisk, Teledisk or CFI file: saved as one again
+ if Image.ContainerExt<>'' then ext:=Image.ContainerExt;
  SaveImage.FileName:=filename+'.'+ext;
  SaveImage.DefaultExt:='.'+ext;
  //Ask before overwriting an existing file
@@ -5553,7 +5573,12 @@ begin
    end;
   end;
   //Save the image
-  Image.SaveToFile(SaveImage.FileName,FUEFCompress);
+  if not Image.SaveToFile(SaveImage.FileName,FUEFCompress) then
+  begin
+   if Image.LoadErrorMessage<>'' then ReportError(_T(Image.LoadErrorMessage))
+   else ReportError(_T('Could not save')+' "'+SaveImage.FileName+'"');
+   exit;
+  end;
   Caption:=ApplicationTitle+' - '+ExtractFileName(Image.Filename);
   HasChanged:=False;
   //Show the new names, if any were changed
