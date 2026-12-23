@@ -195,6 +195,84 @@ begin
  I.Free;
 end;
 
+{PRG load address: BASIC is moved (links redone); TAP: made, read back,
+ and read back again from a tape played too fast, too slow and unevenly}
+procedure PrgTap;
+var I,J: TDiscImage; b,ok,big: TDIByteArray; basic: Boolean; sk,p,q: Integer;
+    s: String;
+const names: array[0..6] of String=('tap_0','tap_1','tap_2','tap_3','tap_slow','tap_fast','tap_jitter');
+ function MakeBasic(load: Integer): TDIByteArray;
+ var q: Integer;
+ begin
+  //10 PRINT"TAPE OK 123" as tokenised BASIC
+  Result:=nil;
+  SetLength(Result,23);
+  Result[0]:=load AND $FF; Result[1]:=load shr 8;
+  Result[2]:=(load+19)AND $FF; Result[3]:=(load+19)shr 8;
+  Result[4]:=10; Result[5]:=0; Result[6]:=$99; Result[7]:=$22;
+  for q:=1 to 11 do Result[7+q]:=Ord(('TAPE OK 123')[q]);
+  Result[19]:=$22; Result[20]:=0; Result[21]:=0; Result[22]:=0;
+ end;
+ procedure Noisy(src,dst: String;speed,jitter: Double);
+ var t: TDIByteArray; F: TFileStream; x: Integer;
+ begin
+  F:=TFileStream.Create(src,fmOpenRead); SetLength(t,F.Size); F.Read(t[0],F.Size); F.Free;
+  RandSeed:=7;
+  x:=$14;
+  while x<Length(t) do
+   if t[x]=0 then inc(x,4)
+   else
+   begin
+    t[x]:=Round(t[x]*speed*(1+(Random*2-1)*jitter));
+    inc(x);
+   end;
+  F:=TFileStream.Create(dst,fmCreate); F.Write(t[0],Length(t)); F.Free;
+ end;
+begin
+ WriteLn('== prg & tap');
+ ok:=MakeBasic($1001);
+ Check(CDRBasicLines(ok)=1,'BASIC program recognised');
+ big:=Data(3002,21); big[0]:=$00; big[1]:=$20;
+ Check(CDRBasicLines(big)<0,'machine code recognised');
+ I:=TDiscImage.Create;
+ I.FormatFDD(diCommodore,0);
+ Put(I,'$','OK',ok);
+ Put(I,'$','BIGDATA',big);
+ Check(CDRMemoryName(I.CDRLoadAddress('$\OK'))='VIC-20','VIC-20 unexpanded');
+ Check((I.CDRSetLoadAddress('$\OK',$0401,basic)=0) and basic,'moved to +3K');
+ Check(I.ExtractFile('$\OK',b,0) and (CompareByte(b[0],MakeBasic($0401)[0],23)=0),'BASIC links redone for +3K');
+ Check(I.CDRSetLoadAddress('$\OK',$1001,basic)=0,'moved back');
+ Check(I.CDRSetLoadAddress('$\BIGDATA',$A000,basic)=0,'machine code given a new address');
+ Check(I.ExtractFile('$\BIGDATA',b,0) and (b[0]=$00) and (b[1]=$A0)
+       and (CompareByte(b[2],big[2],3000)=0),'machine code otherwise unchanged');
+ I.CDRSetLoadAddress('$\BIGDATA',$2000,basic);
+ for p:=0 to 3 do
+ begin
+  s:='tap_'+IntToStr(p)+'.tap';
+  Check(I.SaveTAP(Dir+s,Ord(p<2),Odd(p),sk) and (sk=0),'save '+s);
+ end;
+ Noisy(Dir+'tap_0.tap',Dir+'tap_slow.tap',1.07,0.05);
+ Noisy(Dir+'tap_0.tap',Dir+'tap_fast.tap',0.93,0.05);
+ Noisy(Dir+'tap_0.tap',Dir+'tap_jitter.tap',1.0,0.09);
+ for q:=0 to High(names) do
+ begin
+  s:=names[q];
+  J:=TDiscImage.Create;
+  Check(J.LoadFromFile(Dir+s+'.tap') and (Length(J.Disc[0].Entries)=2),'read '+s);
+  Check(J.ExtractFile('$\OK',b,0) and (Length(b)=23) and (CompareByte(b[0],ok[0],23)=0)
+    and J.ExtractFile('$\BIGDATA',b,0) and (Length(b)=3002) and (CompareByte(b[0],big[0],3002)=0),
+    s+': both files the same');
+  J.Free;
+ end;
+ J:=TDiscImage.Create;
+ J.LoadFromFile(Dir+'tap_0.tap');
+ Check(J.SaveCDRAs(Dir+'tap_as.d64',0,sk) and (sk=0),'TAP saved as d64');
+ Check(J.SaveT64(Dir+'tap_as.t64',sk) and (sk=0),'TAP saved as t64');
+ Save('tap_OK.bin',ok); Save('tap_BIGDATA.bin',big);
+ J.Free;
+ I.Free;
+end;
+
 begin
  Dir:=IncludeTrailingPathDelimiter(ParamStr(1));
  ForceDirectories(Dir);
@@ -206,5 +284,6 @@ begin
  Stress(2,'d81');
  Parts;
  Tape;
+ PrgTap;
  if Fail then ExitCode:=3;
 end.
