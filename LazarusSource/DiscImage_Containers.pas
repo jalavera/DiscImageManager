@@ -398,6 +398,7 @@ var
  order     : array of Integer=nil;
  used      : array of Boolean=nil;
  vbase,vspt: array[0..256] of Integer;
+ present   : array[0..255] of Boolean;
  procedure PutSector(var S: TCtSector;where: Int64);
  var x: Integer;
  begin
@@ -438,14 +439,19 @@ begin
  begin
   if FCtTracks[t].head+1>nheads then nheads:=FCtTracks[t].head+1;
   //Lowest sector number and number of sectors of the usual size
+  //(the sectors per track are those numbered one after the other from the
+  //lowest: an extra sector, e.g. number 109 for protection, does not count)
+  for n:=0 to 255 do present[n]:=False;
   k:=255;
   n:=0;
   for s:=0 to Length(FCtTracks[t].secs)-1 do
    if FCtTracks[t].secs[s].size=ssize then
    begin
-    inc(n);
+    present[FCtTracks[t].secs[s].id AND$FF]:=True;
     if FCtTracks[t].secs[s].id<k then k:=FCtTracks[t].secs[s].id;
    end;
+  if k<255 then
+   while(k+n<=255)and(present[k+n])do inc(n);
   if n>0 then
   begin
    inc(vbase[k]);        //Votes for the first sector number
