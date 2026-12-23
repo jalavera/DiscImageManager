@@ -11,8 +11,8 @@ var
  ctr : Byte=0;
 begin
  Result:=False;
- //T64 tape file?
- if(FFormat=diInvalidImg)and(ID_T64)then
+ //T64 or TAP tape file?
+ if(FFormat=diInvalidImg)and((ID_TAP)or(ID_T64))then
  begin
   Result:=True;
   exit;
@@ -655,6 +655,10 @@ begin
    begin
     chain:=CDRChain(E.Track,E.Sector,len);
     E.Length:=len;
+    //PRG: the load address is its first two bytes
+    if(ft=2)and(len>=2)then
+     E.LoadAddr:=ReadByte(CDROff(E.Track,E.Sector)+2)
+                +ReadByte(CDROff(E.Track,E.Sector)+3)*$100;
    end;
    n:=Length(FDisc[d].Entries);
    SetLength(FDisc[d].Entries,n+1);
@@ -674,6 +678,12 @@ begin
  if CDRIsTape then
  begin
   CDRReadTape;
+  Result:=True;
+  exit;
+ end;
+ if CDRIsTap then
+ begin
+  CDRReadTap;
   Result:=True;
   exit;
  end;
@@ -794,6 +804,7 @@ begin
  FFormat:=diCommodore<<4+minor;
  //Set the filename
  imagefilename:='Untitled.'+FormatExt;
+ if CDRIsTap then begin Result:=False; exit; end; //No new raw tapes
  //A new, empty, tape
  if CDRIsTape then
  begin
@@ -888,7 +899,7 @@ var
  s  : Integer=0;
  sys: Integer=0;
 begin
- if CDRIsTape then
+ if CDRIsTape or CDRIsTap then
  begin
   free_space_map:=nil;
   FPartitions[0].FreeSpace:=0;
@@ -918,6 +929,8 @@ var
  name: TDIByteArray=nil;
  i   : Integer=0;
 begin
+ Result:=False;
+ if CDRIsTap then exit; //Raw tapes are read only
  if CDRIsTape then
  begin
   name:=StrToPet(title,24);
@@ -983,6 +996,15 @@ begin
  if(dir>=Length(FDisc))or(entry>=Length(FDisc[dir].Entries))then exit;
  E:=FDisc[dir].Entries[entry];
  if E.DirRef>=0 then exit; //Directories are not extracted as files
+ if CDRIsTap then
+ begin
+  if E.Sector<Cardinal(Length(FTapDatas)) then
+  begin
+   buffer:=Copy(FTapDatas[E.Sector]);
+   Result:=True;
+  end;
+  exit;
+ end;
  if CDRIsTape then
  begin
   if E.Sector<Cardinal(CDRTapeParse(names,datas,types)) then
@@ -1217,6 +1239,7 @@ var
  tn    : Integer=0;
 begin
  Result:=-5;//Unknown error
+ if CDRIsTap then exit; //Raw tapes are read only
  //Which directory?
  d:=CDRDirFromPath(Self,file_details.Parent);
  if d<0 then exit;
@@ -1303,6 +1326,9 @@ begin
  file_details.Attributes   :='C';
  if(typ AND $40)=$40 then file_details.Attributes:='CL';
  file_details.DirRef       :=-1;
+ file_details.LoadAddr     :=0;
+ if(ft=2)and(len>=2)then file_details.LoadAddr:=buffer[0]+buffer[1]*$100;
+ file_details.ExecAddr     :=0;
  i:=Length(FDisc[d].Entries);
  SetLength(FDisc[d].Entries,i+1);
  FDisc[d].Entries[i]:=file_details;
@@ -1438,6 +1464,7 @@ var
  tn      : Integer=0;
 begin
  Result:=-2; //File does not exist
+ if CDRIsTap then exit; //Raw tapes are read only
  if not FileExists(oldfilename,dir,entry) then exit;
  if(dir>=Length(FDisc))or(entry>=Length(FDisc[dir].Entries))then exit;
  name:=StrToPet(newfilename);
@@ -1495,6 +1522,7 @@ var
  tn    : Integer=0;
 begin
  Result:=False;
+ if CDRIsTap then exit; //Raw tapes are read only
  if not FileExists(filename,dir,entry) then exit;
  if(dir>=Length(FDisc))or(entry>=Length(FDisc[dir].Entries))then exit;
  E:=FDisc[dir].Entries[entry];
@@ -1554,6 +1582,7 @@ var
  typ  : Byte=0;
 begin
  Result:=False;
+ if CDRIsTap then exit; //Raw tapes are read only
  if not FileExists(filename,dir,entry) then exit;
  if(dir>=Length(FDisc))or(entry>=Length(FDisc[dir].Entries))then exit;
  if CDRIsTape then begin Result:=True; exit; end; //Tapes have no attributes
@@ -1792,7 +1821,8 @@ begin
  Result:=False;
  if GetDataLength<64 then exit;
  for i:=0 to 31 do sig:=sig+Chr(ReadByte(i));
- if(Copy(sig,1,3)='C64')and(Pos('TAPE',UpperCase(sig))>0)then
+ if(Copy(sig,1,3)='C64')and(Pos('TAPE',UpperCase(sig))>0)
+ and(Pos('TAPE-RAW',UpperCase(sig))=0)then
  begin
   ResetVariables;
   FFormat:=diCommodore<<4+5;
@@ -1960,11 +1990,658 @@ begin
   E.Filetype     :=Copy(CDRFileTypes[types[i]],4);
   E.Attributes   :='C';
   E.Length       :=Length(datas[i]);
+  if(types[i]=2)and(Length(datas[i])>=2)then
+   E.LoadAddr:=datas[i][0]+datas[i][1]*$100;
   E.Track        :=0;
   E.Sector       :=i; //Which file on the tape
   E.DirRef       :=-1;
   SetLength(FDisc[0].Entries,i+1);
   FDisc[0].Entries[i]:=E;
+ end;
+end;
+
+{-------------------------------------------------------------------------------
+Which machine a PRG's load address is for
+-------------------------------------------------------------------------------}
+function CDRMemoryName(addr: Integer): String;
+begin
+ case addr of
+  $1001: Result:='VIC-20';
+  $0401: Result:='VIC-20 +3K';
+  $1201: Result:='VIC-20 +8K';
+  $0801: Result:='C64';
+  $1C01: Result:='C128';
+  -1   : Result:='';
+ else Result:='$'+IntToHex(addr,4);
+ end;
+end;
+
+{-------------------------------------------------------------------------------
+Is this PRG a BASIC program? Gives the number of lines, or -1 if it is not
+(the line links must go, one after the other, to the end of the program)
+-------------------------------------------------------------------------------}
+function CDRBasicLines(const b: TDIByteArray): Integer;
+var
+ load: Integer=0;
+ pos : Integer=0;
+ next: Integer=0;
+ link: Integer=0;
+begin
+ Result:=-1;
+ if Length(b)<4 then exit;
+ load:=b[0]+b[1]*$100;
+ pos:=2;
+ Result:=0;
+ while pos+1<Length(b) do
+ begin
+  link:=b[pos]+b[pos+1]*$100;
+  if link=0 then exit; //End of the program
+  //Find the end of this line
+  next:=pos+4;
+  while(next<Length(b))and(b[next]<>0)do inc(next);
+  inc(next);
+  if(next>=Length(b))or(link<>load+next-2)then
+  begin
+   Result:=-1;
+   exit;
+  end;
+  inc(Result);
+  pos:=next;
+ end;
+ Result:=-1; //No end marker
+end;
+
+{-------------------------------------------------------------------------------
+Has this BASIC program got a SYS in it? (so it also has machine code)
+-------------------------------------------------------------------------------}
+function CDRHasSys(const b: TDIByteArray): Boolean;
+var
+ pos  : Integer=2;
+ i    : Integer=0;
+ quote: Boolean=False;
+begin
+ Result:=False;
+ if CDRBasicLines(b)<=0 then exit;
+ while(pos+1<Length(b))and(b[pos]+b[pos+1]<>0)do
+ begin
+  i:=pos+4;
+  quote:=False;
+  while(i<Length(b))and(b[i]<>0)do
+  begin
+   if b[i]=$22 then quote:=not quote;
+   if(not quote)and(b[i]=$9E)then Result:=True; //SYS token
+   inc(i);
+  end;
+  pos:=i+1;
+ end;
+end;
+
+{-------------------------------------------------------------------------------
+Move a BASIC program to a new address: the line links are worked out again
+-------------------------------------------------------------------------------}
+function CDRRelinkBasic(var b: TDIByteArray;addr: Integer): Boolean;
+var
+ pos : Integer=2;
+ next: Integer=0;
+ link: Integer=0;
+begin
+ Result:=CDRBasicLines(b)>=0;
+ if not Result then exit;
+ b[0]:=addr AND $FF;
+ b[1]:=(addr shr 8)AND $FF;
+ while pos+1<Length(b) do
+ begin
+  if b[pos]+b[pos+1]=0 then exit;
+  next:=pos+4;
+  while b[next]<>0 do inc(next);
+  inc(next);
+  link:=addr+next-2;
+  b[pos]  :=link AND $FF;
+  b[pos+1]:=(link shr 8)AND $FF;
+  pos:=next;
+ end;
+end;
+
+{-------------------------------------------------------------------------------
+Load address of a file (from its first two bytes), or -1
+-------------------------------------------------------------------------------}
+function TDiscImage.CDRLoadAddress(filename: String): Integer;
+var
+ buffer: TDIByteArray=nil;
+begin
+ Result:=-1;
+ if GetMajorFormatNumber<>diCommodore then exit;
+ if ExtractCDRFile(filename,buffer) then
+  if Length(buffer)>=2 then Result:=buffer[0]+buffer[1]*$100;
+end;
+
+{-------------------------------------------------------------------------------
+Replace a file's data with data of the same length (written in place, so the
+file keeps its place on the disc and in the directory)
+-------------------------------------------------------------------------------}
+function TDiscImage.CDRReplaceData(filename: String;const buffer: TDIByteArray): Boolean;
+var
+ dir   : Cardinal=0;
+ entry : Cardinal=0;
+ E     : TDirEntry;
+ chain : TCDRList=nil;
+ len   : Cardinal=0;
+ i     : Integer=0;
+ j     : Integer=0;
+ src   : Integer=0;
+ names : TDIByteArrayList=nil;
+ datas : TDIByteArrayList=nil;
+ types : TDIByteArray=nil;
+begin
+ Result:=False;
+ if CDRIsTap then exit; //Raw tapes are read only
+ if not FileExists(filename,dir,entry) then exit;
+ if(dir>=Length(FDisc))or(entry>=Length(FDisc[dir].Entries))then exit;
+ E:=FDisc[dir].Entries[entry];
+ if(E.DirRef>=0)or(E.ShortFileType='CBM')then exit;
+ if CDRIsTape then
+ begin
+  if E.Sector>=Cardinal(CDRTapeParse(names,datas,types)) then exit;
+  if Length(datas[E.Sector])<>Length(buffer) then exit;
+  datas[E.Sector]:=Copy(buffer);
+  CDRTapeStore(names,datas,types);
+  Result:=True;
+  exit;
+ end;
+ chain:=CDRChain(E.Track,E.Sector,len);
+ if len<>Cardinal(Length(buffer)) then exit;
+ src:=0;
+ for i:=0 to Length(chain)-1 do
+  for j:=0 to 253 do
+   if src<Length(buffer) then
+   begin
+    WriteByte(buffer[src],CDROff(chain[i]shr 8,chain[i]AND$FF)+2+Cardinal(j));
+    inc(src);
+   end;
+ Result:=True;
+end;
+
+{-------------------------------------------------------------------------------
+Change the load address of a file. A BASIC program has its line links worked
+out again ('basic' is set). Returns 0 if done, -1 if it could not be.
+-------------------------------------------------------------------------------}
+function TDiscImage.CDRSetLoadAddress(filename: String;addr: Integer;
+                                      var basic: Boolean): Integer;
+var
+ buffer: TDIByteArray=nil;
+ dir   : Cardinal=0;
+ entry : Cardinal=0;
+begin
+ Result:=-1;
+ basic:=False;
+ if(addr<0)or(addr>$FFFF)then exit;
+ if not ExtractCDRFile(filename,buffer) then exit;
+ if Length(buffer)<2 then exit;
+ basic:=CDRBasicLines(buffer)>=0;
+ if basic then CDRRelinkBasic(buffer,addr)
+ else
+ begin
+  buffer[0]:=addr AND $FF;
+  buffer[1]:=addr shr 8;
+ end;
+ if CDRReplaceData(filename,buffer) then
+ begin
+  Result:=0;
+  //Our copy (a tape is read again, so is already up to date)
+  if(not CDRIsTape)and(FileExists(filename,dir,entry))then
+   if(dir<Length(FDisc))and(entry<Length(FDisc[dir].Entries))then
+    FDisc[dir].Entries[entry].LoadAddr:=addr;
+ end;
+end;
+
+{-------------------------------------------------------------------------------
+TAP files: the pulses recorded from a tape. Only files saved by the ROM (not
+by a turbo loader) can be read. The timings, in microseconds, of the short,
+medium and long pulses the ROM uses (VIC-20 and C64 alike).
+-------------------------------------------------------------------------------}
+const
+ TapShort  = 390;
+ TapMedium = 536;
+ TapLong   = 698;
+
+function TapClock(platform: Byte;ntsc: Boolean): Integer;
+begin
+ if platform=1 then //VIC-20
+ begin
+  if ntsc then Result:=1022727 else Result:=1108405;
+ end
+ else              //C64
+ begin
+  if ntsc then Result:=1022727 else Result:=985248;
+ end;
+end;
+
+function TDiscImage.CDRIsTap: Boolean;
+begin
+ Result:=(GetMajorFormatNumber=diCommodore)and(GetMinorFormatNumber=6);
+end;
+
+function TDiscImage.ID_TAP: Boolean;
+var
+ sig: String='';
+ i  : Integer=0;
+begin
+ Result:=False;
+ if GetDataLength<$14 then exit;
+ for i:=0 to 11 do sig:=sig+Chr(ReadByte(i));
+ if(sig='C64-TAPE-RAW')or(sig='C16-TAPE-RAW')then
+ begin
+  ResetVariables;
+  FFormat:=diCommodore<<4+6;
+  Result:=True;
+ end;
+end;
+
+{-------------------------------------------------------------------------------
+Decode a TAP: pulses -> bits -> bytes -> blocks -> files (PRGs)
+-------------------------------------------------------------------------------}
+procedure TDiscImage.CDRReadTap;
+type
+ TBlock = record
+  data : TDIByteArray; //Without the sync bytes and the checksum
+  first: Boolean;      //First copy (or the repeat)
+  good : Boolean;      //Checksum and parity right
+ end;
+var
+ version : Byte=0;
+ platform: Byte=0;
+ ntsc    : Boolean=False;
+ clock   : Integer=0;
+ size    : Cardinal=0;
+ p       : Cardinal=0;
+ cyc     : Cardinal=0;
+ us      : Integer=0;
+ sym     : array of Char=nil;
+ lens    : array of Integer=nil;
+ hist    : array[0..1023] of Integer;
+ scale   : Double=1.0;
+ ns      : Integer=0;
+ i       : Integer=0;
+ j       : Integer=0;
+ k       : Integer=0;
+ b       : Integer=0;
+ bit     : Integer=0;
+ par     : Integer=0;
+ bad     : Boolean=False;
+ cur     : TDIByteArray=nil;
+ blocks  : array of TBlock=nil;
+ logical : array of TBlock=nil;
+ nb      : Integer=0;
+ chk     : Byte=0;
+ start   : Integer=0;
+ endA    : Integer=0;
+ name    : TDIByteArray=nil;
+ E       : TDirEntry;
+ procedure AddLen(v: Integer);
+ begin
+  if ns>=Length(lens) then SetLength(lens,ns+65536);
+  lens[ns]:=v;
+  inc(ns);
+ end;
+ procedure EndBlock;
+ var
+  x : Integer=0;
+  ok: Boolean=True;
+  sf: Boolean=False;
+ begin
+  //A block needs its 9 sync bytes, some data and the checksum
+  if Length(cur)>=11 then
+  begin
+   if cur[0]=$89 then sf:=True;
+   for x:=0 to 8 do
+    if(cur[x]<>$89-x)and(cur[x]<>$09-x)then ok:=False;
+   if ok then
+   begin
+    chk:=0;
+    for x:=9 to Length(cur)-2 do chk:=chk XOR cur[x];
+    SetLength(blocks,nb+1);
+    blocks[nb].data :=Copy(cur,9,Length(cur)-10);
+    blocks[nb].first:=sf;
+    blocks[nb].good :=(chk=cur[Length(cur)-1])and(not bad);
+    inc(nb);
+   end;
+  end
+  else if Length(cur)>0 then inc(FTapLost);
+  cur:=nil;
+  bad:=False;
+ end;
+ function Pair(x: Integer): Integer; //A bit: 0 = short,medium 1 = medium,short
+ begin
+  //Going by which of the two is the shorter copes with uneven tape speed
+  Result:=-1;
+  if(sym[x]in['S','M'])and(sym[x+1]in['S','M'])and(lens[x]<>lens[x+1])then
+   if lens[x]<lens[x+1] then Result:=0 else Result:=1;
+ end;
+begin
+ FDisc:=nil;
+ SetLength(FDisc,1);
+ ResetDir(FDisc[0]);
+ FPartitions[0].DirSep:='\';
+ FHasDirs:=False;
+ FTapNames:=nil;
+ FTapDatas:=nil;
+ FTapLost:=0;
+ size    :=GetDataLength;
+ version :=ReadByte($0C);
+ platform:=ReadByte($0D);
+ ntsc    :=ReadByte($0E)in[1,3];
+ clock   :=TapClock(platform,ntsc);
+ //Pulse lengths, in microseconds
+ p:=$14;
+ while p<size do
+ begin
+  cyc:=ReadByte(p);
+  inc(p);
+  if cyc=0 then
+  begin
+   if(version>=1)and(p+2<size)then
+   begin
+    cyc:=ReadByte(p)+ReadByte(p+1)*$100+ReadByte(p+2)*$10000;
+    inc(p,3);
+   end
+   else cyc:=$800;
+  end
+  else cyc:=cyc*8;
+  us:=Round(cyc*1000000.0/clock);
+  if us>100000 then us:=100000;
+  AddLen(us);
+ end;
+ //The tape may have run fast or slow: the leaders (lots of short pulses)
+ //give the real length of a short pulse
+ for i:=0 to 1023 do hist[i]:=0;
+ for i:=0 to ns-1 do
+  if(lens[i]>=200)and(lens[i]<600)then inc(hist[lens[i]div 4]);
+ //The busiest 40us wide band of pulses
+ k:=0;
+ j:=0;
+ for i:=50 to 150 do
+ begin
+  b:=0;
+  for p:=i-5 to i+5 do inc(b,hist[p]);
+  if b>j then begin j:=b; k:=i; end;
+ end;
+ if j>0 then
+ begin
+  //The average length of the pulses in that band
+  b:=0;
+  cyc:=0;
+  for i:=0 to ns-1 do
+   if(lens[i]div 4>=k-5)and(lens[i]div 4<=k+5)then
+   begin
+    inc(cyc,lens[i]);
+    inc(b);
+   end;
+  if b>0 then scale:=TapShort/(cyc/b);
+ end;
+ //Pulses into symbols: S, M, L, or '-' for anything else (pauses, noise)
+ SetLength(sym,ns);
+ for i:=0 to ns-1 do
+ begin
+  lens[i]:=Round(lens[i]*scale);
+  if(lens[i]>=250)and(lens[i]<463)then sym[i]:='S' else
+  if(lens[i]>=463)and(lens[i]<617)then sym[i]:='M' else
+  if(lens[i]>=617)and(lens[i]<900)then sym[i]:='L' else sym[i]:='-';
+ end;
+ //Symbols into bytes and blocks
+ i:=0;
+ cur:=nil;
+ bad:=False;
+ while i<ns-1 do
+ begin
+  if(sym[i]='L')and(sym[i+1]='M')and(i+19<ns)then //New byte
+  begin
+   b:=0;
+   par:=1;
+   k:=0;
+   for j:=0 to 8 do
+   begin
+    bit:=Pair(i+2+j*2);
+    if bit<0 then k:=-1
+    else
+     if j<8 then
+     begin
+      b:=b OR(bit shl j);
+      par:=par XOR bit;
+     end
+     else if bit<>par then bad:=True; //Parity
+   end;
+   if k<0 then begin EndBlock; inc(i,2); continue; end;
+   SetLength(cur,Length(cur)+1);
+   cur[Length(cur)-1]:=b;
+   inc(i,20);
+  end
+  else
+  if(sym[i]='L')and(sym[i+1]='S')then //End of data
+  begin
+   EndBlock;
+   inc(i,2);
+  end
+  else
+  begin
+   if(Length(cur)>0)and(sym[i]<>'S')then EndBlock; //Lost the block
+   if(Length(cur)>0)and(sym[i]='S')then EndBlock;
+   inc(i);
+  end;
+ end;
+ EndBlock;
+ //Each block is recorded twice: keep a good copy of each
+ i:=0;
+ while i<nb do
+ begin
+  SetLength(logical,Length(logical)+1);
+  logical[Length(logical)-1]:=blocks[i];
+  if blocks[i].first and(i+1<nb)and(not blocks[i+1].first)
+  and(Length(blocks[i+1].data)=Length(blocks[i].data))then
+  begin
+   if not blocks[i].good then logical[Length(logical)-1]:=blocks[i+1];
+   inc(i);
+  end;
+  inc(i);
+ end;
+ //Headers (192 bytes, program types 1 and 3) followed by their data
+ i:=0;
+ while i<Length(logical) do
+ begin
+  if(Length(logical[i].data)=192)and(logical[i].data[0]in[1,3])then
+  begin
+   start:=logical[i].data[1]+logical[i].data[2]*$100;
+   endA :=logical[i].data[3]+logical[i].data[4]*$100;
+   if(i+1<Length(logical))and(Length(logical[i+1].data)=endA-start)then
+   begin
+    name:=Copy(logical[i].data,5,16);
+    k:=16;
+    while(k>0)and((name[k-1]=$20)or(name[k-1]=$A0))do dec(k);
+    SetLength(name,k);
+    j:=Length(FTapNames);
+    SetLength(FTapNames,j+1);
+    SetLength(FTapDatas,j+1);
+    FTapNames[j]:=name;
+    SetLength(FTapDatas[j],endA-start+2);
+    FTapDatas[j][0]:=start AND $FF;
+    FTapDatas[j][1]:=start shr 8;
+    for k:=0 to endA-start-1 do FTapDatas[j][k+2]:=logical[i+1].data[k];
+    if not(logical[i].good and logical[i+1].good)then inc(FTapLost);
+    inc(i);
+   end
+   else inc(FTapLost);
+  end;
+  inc(i);
+ end;
+ //The directory
+ Fdisctitle:='';
+ FPartitions[0].Name:='';
+ FPartitions[0].TotalSize:=size;
+ FPartitions[0].FreeSpace:=0;
+ free_space_map:=nil;
+ FDisc[0].Directory:=FPartitions[0].RootName;
+ FDisc[0].Title    :=FPartitions[0].RootName;
+ FDisc[0].Parent   :=-1;
+ FDisc[0].BeenRead :=True;
+ for i:=0 to Length(FTapNames)-1 do
+ begin
+  ResetDirEntry(E);
+  E.Filename:=PetToStr(FTapNames[i]);
+  k:=1;
+  while CDRNameUsed(Self,0,E.Filename,-1) do
+  begin
+   inc(k);
+   E.Filename:=PetToStr(FTapNames[i])+' #'+IntToStr(k);
+  end;
+  E.Parent       :=FDisc[0].Directory;
+  E.ShortFileType:='PRG';
+  E.Filetype     :=Copy(CDRFileTypes[2],4);
+  E.Attributes   :='C';
+  E.Length       :=Length(FTapDatas[i]);
+  E.LoadAddr     :=FTapDatas[i][0]+FTapDatas[i][1]*$100;
+  E.Sector       :=i;
+  E.DirRef       :=-1;
+  SetLength(FDisc[0].Entries,i+1);
+  FDisc[0].Entries[i]:=E;
+ end;
+end;
+
+{-------------------------------------------------------------------------------
+Save the PRG files as a TAP, as the ROM would record them.
+platform: 0 = C64, 1 = VIC-20
+-------------------------------------------------------------------------------}
+function TDiscImage.SaveTAP(filename: String;platform: Byte;ntsc: Boolean;
+                            var skipped: Integer): Boolean;
+var
+ tap  : TDIByteArray=nil;
+ n    : Integer=0;
+ clock: Integer=0;
+ vS   : Byte=0;
+ vM   : Byte=0;
+ vL   : Byte=0;
+ F    : TFileStream=nil;
+ procedure Put(v: Byte);
+ begin
+  if n>=Length(tap) then SetLength(tap,n+262144);
+  tap[n]:=v;
+  inc(n);
+ end;
+ procedure Pause(ms: Integer);
+ var c: Cardinal;
+ begin
+  c:=Round(ms/1000*clock);
+  Put(0);
+  Put(c AND $FF);
+  Put((c shr 8)AND $FF);
+  Put((c shr 16)AND $FF);
+ end;
+ procedure Shorts(count: Integer);
+ var x: Integer;
+ begin
+  for x:=1 to count do Put(vS);
+ end;
+ procedure PutByte(v: Byte);
+ var x,bit,par: Integer;
+ begin
+  Put(vL); Put(vM); //New byte
+  par:=1;
+  for x:=0 to 8 do
+  begin
+   if x<8 then
+   begin
+    bit:=(v shr x)AND 1;
+    par:=par XOR bit;
+   end
+   else bit:=par;
+   if bit=0 then begin Put(vS); Put(vM); end
+            else begin Put(vM); Put(vS); end;
+  end;
+ end;
+ procedure Block(const data: TDIByteArray;pilot: Integer);
+ var copy,x: Integer; chk: Byte;
+ begin
+  Shorts(pilot);
+  for copy:=0 to 1 do
+  begin
+   if copy=1 then Shorts($4F);
+   for x:=9 downto 1 do
+    if copy=0 then PutByte($80+x) else PutByte(x);
+   chk:=0;
+   for x:=0 to Length(data)-1 do
+   begin
+    PutByte(data[x]);
+    chk:=chk XOR data[x];
+   end;
+   PutByte(chk);
+   Put(vL); Put(vS); //End of data
+  end;
+  Shorts($4E);
+ end;
+ procedure AddFile(const nm,data: TDIByteArray);
+ var hdr,body: TDIByteArray; x,start,endA: Integer;
+ begin
+  start:=data[0]+data[1]*$100;
+  endA :=start+Length(data)-2;
+  hdr:=nil;
+  SetLength(hdr,192);
+  for x:=0 to 191 do hdr[x]:=$20;
+  //BASIC loads where BASIC is (type 1), anything else where it says (type 3)
+  if CDRBasicLines(data)>=0 then hdr[0]:=1 else hdr[0]:=3;
+  hdr[1]:=start AND $FF; hdr[2]:=start shr 8;
+  hdr[3]:=endA AND $FF;  hdr[4]:=(endA shr 8)AND $FF;
+  for x:=0 to 15 do
+   if x<Length(nm) then hdr[5+x]:=nm[x];
+  body:=Copy(data,2,Length(data)-2);
+  Block(hdr,$6A00);
+  Pause(300);
+  Block(body,$1A00);
+  Pause(2000);
+ end;
+ procedure Collect(d: Integer);
+ var e: Integer; buf: TDIByteArray;
+ begin
+  for e:=0 to Length(FDisc[d].Entries)-1 do
+   if FDisc[d].Entries[e].DirRef>=0 then Collect(FDisc[d].Entries[e].DirRef)
+   else
+    if(FDisc[d].Entries[e].ShortFileType='PRG')
+    and(ExtractCDRFile(GetParent(d)+DirSep+FDisc[d].Entries[e].Filename,buf))
+    and(Length(buf)>2)and(buf[0]+buf[1]*$100+Length(buf)-2<=$10000)then
+     AddFile(StrToPet(FDisc[d].Entries[e].Filename),buf)
+    else inc(skipped);
+ end;
+begin
+ Result:=False;
+ skipped:=0;
+ if GetMajorFormatNumber<>diCommodore then exit;
+ clock:=TapClock(platform,ntsc);
+ vS:=Round(TapShort *clock/8000000);
+ vM:=Round(TapMedium*clock/8000000);
+ vL:=Round(TapLong  *clock/8000000);
+ //Header
+ n:=0;
+ for clock:=1 to 12 do Put(Ord(('C64-TAPE-RAW')[clock]));
+ clock:=TapClock(platform,ntsc);
+ Put(1);        //Version
+ Put(platform); //0 C64, 1 VIC-20
+ if ntsc then Put(1) else Put(0);
+ Put(0);
+ Put(0); Put(0); Put(0); Put(0); //Size, filled in below
+ Pause(500);
+ Collect(0);
+ if n=$18 then exit; //Nothing to save
+ tap[$10]:=(n-$14)AND $FF;
+ tap[$11]:=((n-$14)shr 8)AND $FF;
+ tap[$12]:=((n-$14)shr 16)AND $FF;
+ tap[$13]:=((n-$14)shr 24)AND $FF;
+ try
+  F:=TFileStream.Create(filename,fmCreate OR fmShareDenyNone);
+  try
+   F.Write(tap[0],n);
+   Result:=True;
+  finally
+   F.Free;
+  end;
+ except
+  Result:=False;
  end;
 end;
 
@@ -1979,5 +2656,9 @@ begin
  Result.Add('Free Space: '+IntToStr(FPartitions[0].FreeSpace)+' bytes');
  Result.Add('Disc Name: '+FPartitions[0].Name);
  Result.Add('Root Address: 0x'+IntToHex(FPartitions[0].RootAddress,8));
- Result.Add('Tracks: '+IntToStr(Length(free_space_map[0])));
+ if Length(free_space_map)>0 then
+  Result.Add('Tracks: '+IntToStr(Length(free_space_map[0])));
+ if CDRIsTap then
+  Result.Add('Blocks that could not be read: '+IntToStr(FTapLost)
+            +' (turbo loaders can not be read)');
 end;

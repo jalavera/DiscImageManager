@@ -144,6 +144,10 @@ type
  procedure WintoBBC(var f: String);
  function PetToStr(const b: TDIByteArray): String;
  function StrToPet(s: String;maxlen: Integer=16): TDIByteArray;
+ function CDRMemoryName(addr: Integer): String;
+ function CDRBasicLines(const b: TDIByteArray): Integer;
+ function CDRHasSys(const b: TDIByteArray): Boolean;
+ function CDRRelinkBasic(var b: TDIByteArray;addr: Integer): Boolean;
  //Some constants
  const
   //Major formats are 12 bits, with the minor format being the bottom 4 bits
@@ -432,6 +436,9 @@ type
   FDOSUseSFN,                   //Use short filenames, even if there are long filenames (DOS)
   FDOSBadLFN,                   //A long filename with a path in it was found (DOS)
   FHasDirs      : Boolean;      //Format is directory capable
+  FTapNames     : TDIByteArrayList; //Commodore TAP: files decoded from the tape
+  FTapDatas     : TDIByteArrayList;
+  FTapLost      : Integer;      //Commodore TAP: blocks that could not be read
   FDOSVolEntry  : Integer;      //Position of the volume name in the root (DOS)
   FDOSPartList  : array of TDOSMBRPart;//DOS partitions found in an MBR
   FDOSPartChoice: Integer;      //Which of those partitions is open
@@ -799,6 +806,11 @@ type
   procedure CDRReadTape;
   function CDRTapeParse(var names,datas: TDIByteArrayList;var types: TDIByteArray): Integer;
   procedure CDRTapeStore(const names,datas: TDIByteArrayList;const types: TDIByteArray);
+  //Commodore TAP files (raw tape)
+  function CDRIsTap: Boolean;
+  function ID_TAP: Boolean;
+  procedure CDRReadTap;
+  function CDRReplaceData(filename: String;const buffer: TDIByteArray): Boolean;
   //Sinclair Spectrum +3/Amstrad Routines
   function ID_Sinclair: Boolean;
   function ReadSinclairDisc: Boolean;
@@ -1106,6 +1118,10 @@ type
   function SaveToFile(filename: String;uncompress: Boolean=False): Boolean;
   function SaveCDRAs(filename: String;minor: Byte;var skipped: Integer): Boolean;
   function SaveT64(filename: String;var skipped: Integer): Boolean;
+  function SaveTAP(filename: String;platform: Byte;ntsc: Boolean;var skipped: Integer): Boolean;
+  function CDRLoadAddress(filename: String): Integer;
+  function CDRSetLoadAddress(filename: String;addr: Integer;var basic: Boolean): Integer;
+  property TapLostBlocks: Integer read FTapLost;
   function SeparatePartition(side: Cardinal;filename: String=''): Boolean;
   function TimeStampFile(filename: String;newtimedate: TDateTime): Boolean;
   function Title(partition: Cardinal):String;

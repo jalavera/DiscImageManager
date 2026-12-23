@@ -32,7 +32,22 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..434,0..1] of String = (
+ Pairs: array[0..449,0..1] of String = (
+  ('another load address','una altra adreça de càrrega'),
+  ('Closed','Tancat'),
+  ('VIC-20 unexpanded','VIC-20 sense expansió'),
+  ('or more','o més'),
+  ('Other address...','Una altra adreça...'),
+  ('Load address of the program (where it goes in memory):','Adreça de càrrega del programa (on va a parar a la memòria):'),
+  ('unexpanded','sense expansió'),
+  ('A BASIC program is moved and still works.','Un programa BASIC es reubica i continua funcionant.'),
+  ('Machine code only works at the address it was made for.','El codi màquina només funciona a l''adreça per a la qual es va fer.'),
+  ('Load address','Adreça de càrrega'),
+  ('New load address (e.g. $A000):','Adreça de càrrega nova (p. ex. $A000):'),
+  ('This program has machine code in it, which will only work at the address it was made for. Change the load address anyway?','Aquest programa conté codi màquina, que només funciona a l''adreça per a la qual es va fer. Vols canviar l''adreça de càrrega igualment?'),
+  ('Change','Canvia'),
+  ('Could not change the load address','No s''ha pogut canviar l''adreça de càrrega'),
+  ('Tape recording','Enregistrament de cinta'),
   ('Tape image','Imatge de cinta'),
   ('Could not save','No s''ha pogut desar'),
   ('file(s) could not be copied to the new image','fitxer(s) no s''han pogut copiar a la imatge nova'),

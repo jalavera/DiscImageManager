@@ -236,6 +236,8 @@ type
   ImageDetails: TStatusBar;
   AddFile1: TMenuItem;
   NewDirectory1: TMenuItem;
+  //Commodore PRG: which machine/memory it loads for (its load address)
+  cb_C64_mem: TComboBox;
   //Dynamically created tickboxes
   cb_C64_c, //Commodore 64
   cb_C64_l,
@@ -313,6 +315,8 @@ type
   procedure SaveImageTypeChange(Sender: TObject);
   function SaveFilterExt(index: Integer): String;
   procedure AttributeChangeClick(Sender: TObject);
+  procedure C64MemChange(Sender: TObject);
+  procedure ShowC64Memory(dir,entry: Integer);
   procedure RenameFile1Click(Sender: TObject);
   procedure DeleteFile1Click(Sender: TObject);
   procedure btn_downloadClick(Sender: TObject);
@@ -2652,6 +2656,9 @@ end;
 {------------------------------------------------------------------------------}
 //Where a column starts (columns are shown in the order in ColOrder)
 {------------------------------------------------------------------------------}
+function C64MemTag(addr: Cardinal): String; forward;
+function C64AttrLegend: String; forward;
+
 function TMainForm.ColLeft(col: Integer): Integer;
 var
  p: Integer=0;
@@ -2987,7 +2994,15 @@ begin
          inc(cx,C.TextWidth('W'));
         end;
        end
-       else C.TextRect(Rect(cx,y1,cx+ColW[col]-2,y2),cx+4,y1,ct);
+       else
+       begin
+        //Commodore PRG: which machine/memory it is for (see the legend)
+        if(Image.MajorFormatNumber=diCommodore)
+        and(Image.Disc[cd].Entries[ce].ShortFileType='PRG')
+        and(Image.Disc[cd].Entries[ce].Length>=2)then
+         ct:=ct+' '+C64MemTag(Image.Disc[cd].Entries[ce].LoadAddr);
+        C.TextRect(Rect(cx,y1,cx+ColW[col]-2,y2),cx+4,y1,ct);
+       end;
       end;
    2: if Image.Disc[cd].Entries[ce].DirRef=-1 then //Size (not for directories)
       begin
@@ -3919,8 +3934,15 @@ begin
    cbpos:=EquallySpace(2);
    cb_C64_c.Left:=cbpos*0;
    cb_C64_l.Left:=cbpos*1;
+   //Memory (load address) of a PRG, below
+   cb_C64_mem.Top  :=cb_C64_l.Top+cb_C64_l.Height+2;
+   cb_C64_mem.Left :=4;
+   cb_C64_mem.Width:=C64AttrPanel.Width-8;
    //And change the panel height to accomodate
-   C64AttrPanel.Height:=cb_C64_l.Top+cb_C64_l.Height;
+   if cb_C64_mem.Visible then
+    C64AttrPanel.Height:=cb_C64_mem.Top+cb_C64_mem.Height+2
+   else
+    C64AttrPanel.Height:=cb_C64_l.Top+cb_C64_l.Height;
   end;
   //Commodore Amiga
   if(Image.MajorFormatNumber=diAmiga)
@@ -4273,6 +4295,7 @@ begin
      //Tick/untick them
      cb_C64_l.Ticked            :=Pos('L',temp)>0;
      cb_C64_c.Ticked            :=Pos('C',temp)>0;
+     ShowC64Memory(dir,entry);
     end;
     //Amiga
     if(Image.MajorFormatNumber=diAmiga)
@@ -4939,6 +4962,13 @@ begin
  //Create the attribute panel tick boxes (C64)
  cb_C64_c            :=CreateTickBox('Closed'    ,C64AttrPanel);
  cb_C64_l            :=CreateTickBox('Locked'    ,C64AttrPanel);
+ //Commodore PRG memory (load address), with a legend when hovered over
+ cb_C64_mem:=TComboBox.Create(C64AttrPanel);
+ cb_C64_mem.Parent:=C64AttrPanel;
+ cb_C64_mem.Style:=csDropDownList;
+ cb_C64_mem.Visible:=False;
+ cb_C64_mem.ShowHint:=True;
+ cb_C64_mem.OnChange:=@C64MemChange;
  //Create the attribute panel tick boxes (AFS)
  cb_AFS_ownw         :=CreateTickBox('Write'     ,AFSAttrPanel);
  cb_AFS_ownr         :=CreateTickBox('Read'      ,AFSAttrPanel);
@@ -5438,11 +5468,16 @@ begin
  if Image.MajorFormatNumber=diCommodore then
  begin
   SaveImage.Filter:='Commodore 1541 (*.d64)|*.d64|Commodore 1571 (*.d71)|*.d71|'
-                   +'Commodore 1581 (*.d81)|*.d81|'+_T('Tape image')+' (*.t64)|*.t64';
+                   +'Commodore 1581 (*.d81)|*.d81|'+_T('Tape image')+' (*.t64)|*.t64|'
+                   +_T('Tape recording')+' VIC-20 PAL (*.tap)|*.tap|'
+                   +_T('Tape recording')+' VIC-20 NTSC (*.tap)|*.tap|'
+                   +_T('Tape recording')+' C64 PAL (*.tap)|*.tap|'
+                   +_T('Tape recording')+' C64 NTSC (*.tap)|*.tap';
   case Image.MinorFormatNumber of
    1,4: index:=2;
    2  : index:=3;
    5  : index:=4; //T64
+   6  : index:=5; //TAP
   else  index:=1;
   end;
  end;
@@ -5490,13 +5525,24 @@ begin
    if ext='.d71' then target:=1;
    if ext='.d81' then target:=2;
    if ext='.t64' then target:=3;
+   if ext='.tap' then //Which machine and video system, from the type chosen
+    if SaveImage.FilterIndex in[5..8] then target:=SaveImage.FilterIndex-1
+                                      else target:=4;
    if target<0 then target:=SaveImage.FilterIndex-1;
    //Same type as the open image? Then it is just saved
-   if Image.MinorFormatNumber=5 then index:=3 else index:=Image.MinorFormatNumber mod 3;
+   case Image.MinorFormatNumber of
+    5: index:=3;
+    6: index:=target; //A TAP saved as a TAP is kept as it is
+   else index:=Image.MinorFormatNumber mod 3;
+   end;
+   if(Image.MinorFormatNumber=6)and(target<4)then index:=-1;
    if target<>index then
    begin
-    if target=3 then ok:=Image.SaveT64(SaveImage.FileName,skipped)
-                else ok:=Image.SaveCDRAs(SaveImage.FileName,target,skipped);
+    case target of
+     3   : ok:=Image.SaveT64(SaveImage.FileName,skipped);
+     4..7: ok:=Image.SaveTAP(SaveImage.FileName,Ord(target<6),Odd(target),skipped);
+    else   ok:=Image.SaveCDRAs(SaveImage.FileName,target,skipped);
+    end;
     if not ok then
      ReportError(_T('Could not save')+' "'+SaveImage.FileName+'"')
     else
@@ -8602,7 +8648,21 @@ var
  copymode  : Boolean=False;
  pt        : TPoint;
  Node      : TTreeNode=nil;
+ s         : String='';
 begin
+ //Commodore: the legend of the Attr. column, when over it
+ if(Sender=DirList)and(Image<>nil)then
+ begin
+  if(Image.MajorFormatNumber=diCommodore)and(ColumnAt(X)=1)then
+   s:=C64AttrLegend
+  else s:='';
+  if DirList.Hint<>s then
+  begin
+   Application.CancelHint;
+   DirList.Hint:=s;
+   DirList.ShowHint:=s<>'';
+  end;
+ end;
  //Get the copy mode, depending on key pressed
  copymode:=GetCopyMode(Shift);
  //Is the mouse button down?
@@ -9369,6 +9429,133 @@ begin
 end;
 
 {------------------------------------------------------------------------------}
+//Commodore: short tag, for the Attr. column, of the machine/memory a PRG is for
+{------------------------------------------------------------------------------}
+function C64MemTag(addr: Cardinal): String;
+begin
+ case addr of
+  $1001: Result:='V0';
+  $0401: Result:='V3';
+  $1201: Result:='V8';
+  $0801: Result:='64';
+  $1C01: Result:='128';
+ else    Result:='$';
+ end;
+end;
+
+{------------------------------------------------------------------------------}
+//Commodore: legend of the Attr. column (shown when hovered over)
+{------------------------------------------------------------------------------}
+function C64AttrLegend: String;
+begin
+ Result:='C = '+_T('Closed')+'   L = '+_T('Locked')+LineEnding
+        +'V0 = VIC-20 '+_T('unexpanded')+' ($1001)'+LineEnding
+        +'V3 = VIC-20 +3K ($0401)'+LineEnding
+        +'V8 = VIC-20 +8K '+_T('or more')+' ($1201)'+LineEnding
+        +'64 = C64 ($0801)'+LineEnding
+        +'128 = C128 ($1C01)'+LineEnding
+        +'$ = '+_T('another load address');
+end;
+
+{------------------------------------------------------------------------------}
+//Commodore: show which machine/memory a PRG loads for (its load address)
+{------------------------------------------------------------------------------}
+const
+ C64MemAddr: array[0..4] of Integer=($1001,$0401,$1201,$0801,$1C01);
+procedure TMainForm.ShowC64Memory(dir,entry: Integer);
+var
+ addr: Integer=-1;
+ i   : Integer=0;
+begin
+ addr:=-1;
+ if(dir>=0)and(dir<Length(Image.Disc))and(entry>=0)
+ and(entry<Length(Image.Disc[dir].Entries))then
+  if(Image.Disc[dir].Entries[entry].ShortFileType='PRG')
+  and(Image.Disc[dir].Entries[entry].Length>=2)then
+   addr:=Image.Disc[dir].Entries[entry].LoadAddr;
+ DoNotUpdate:=True;
+ cb_C64_mem.Items.Clear;
+ cb_C64_mem.Items.Add(_T('VIC-20 unexpanded')+' ($1001)');
+ cb_C64_mem.Items.Add('VIC-20 +3K ($0401)');
+ cb_C64_mem.Items.Add('VIC-20 +8K '+_T('or more')+' ($1201)');
+ cb_C64_mem.Items.Add('C64 ($0801)');
+ cb_C64_mem.Items.Add('C128 ($1C01)');
+ cb_C64_mem.Items.Add(_T('Other address...'));
+ cb_C64_mem.Hint:=_T('Load address of the program (where it goes in memory):')+LineEnding
+   +'  $1001 = VIC-20 '+_T('unexpanded')+LineEnding
+   +'  $0401 = VIC-20 +3K'+LineEnding
+   +'  $1201 = VIC-20 +8K, +16K, +24K'+LineEnding
+   +'  $0801 = C64'+LineEnding
+   +'  $1C01 = C128'+LineEnding
+   +_T('A BASIC program is moved and still works.')+LineEnding
+   +_T('Machine code only works at the address it was made for.');
+ cb_C64_mem.ItemIndex:=-1;
+ for i:=0 to High(C64MemAddr) do
+  if C64MemAddr[i]=addr then cb_C64_mem.ItemIndex:=i;
+ if(addr>=0)and(cb_C64_mem.ItemIndex<0)then
+ begin
+  cb_C64_mem.Items.Add('$'+IntToHex(addr,4));
+  cb_C64_mem.ItemIndex:=cb_C64_mem.Items.Count-1;
+ end;
+ cb_C64_mem.Visible:=addr>=0;
+ DoNotUpdate:=False;
+end;
+
+{------------------------------------------------------------------------------}
+//Commodore: a new machine/memory (load address) has been chosen for a PRG
+{------------------------------------------------------------------------------}
+procedure TMainForm.C64MemChange(Sender: TObject);
+var
+ filepath: String='';
+ addr    : Integer=-1;
+ old     : Integer=-1;
+ dir     : Integer=0;
+ entry   : Integer=0;
+ basic   : Boolean=False;
+ s       : String='';
+ buffer  : TDIByteArray=nil;
+begin
+ if DoNotUpdate then exit;
+ if DirList.SelectionCount<>1 then exit;
+ if DirList.Selected.Parent=nil then exit;
+ dir     :=TMyTreeNode(DirList.Selected.Parent).DirRef;
+ entry   :=DirList.Selected.Index;
+ filepath:=GetFilePath(DirList.Selected);
+ old     :=Image.CDRLoadAddress(filepath);
+ if cb_C64_mem.ItemIndex<=High(C64MemAddr) then
+  addr:=C64MemAddr[cb_C64_mem.ItemIndex]
+ else
+  if cb_C64_mem.ItemIndex=High(C64MemAddr)+1 then //Other address
+  begin
+   s:='$'+IntToHex(old,4);
+   if InputQuery(_T('Load address'),_T('New load address (e.g. $A000):'),s) then
+   begin
+    s:=Trim(s);
+    if(s<>'')and(s[1]<>'$')then s:='$'+s;
+    if not TryStrToInt(s,addr) then addr:=-1;
+   end;
+  end
+  else addr:=old;
+ if(addr>=0)and(addr<=$FFFF)and(addr<>old)then
+ begin
+  //Machine code can't be moved: check first
+  Image.ExtractFile(filepath,buffer,entry);
+  if(CDRBasicLines(buffer)<0)or(CDRHasSys(buffer))then
+   if not AskConfirm(_T('This program has machine code in it, which will only work at the address it was made for. Change the load address anyway?'),
+                     [_T('Change'),_T('Cancel')])=mrOK then addr:=-1;
+  if(addr>=0)and(Image.CDRSetLoadAddress(filepath,addr,basic)=0)then
+  begin
+   HasChanged:=True;
+   UpdateImageInfo;
+  end
+  else
+   if addr>=0 then ReportError(_T('Could not change the load address'));
+ end;
+ ShowC64Memory(dir,entry);
+ ArrangeFileDetails;
+end;
+
+{------------------------------------------------------------------------------}
 //Get full file path from selected node
 {------------------------------------------------------------------------------}
 function TMainForm.GetFilePath(Node: TTreeNode): String;
@@ -9929,6 +10116,7 @@ begin
  cb_DFS_l.Ticked            :=False;
  cb_C64_l.Ticked            :=False;
  cb_C64_c.Ticked            :=False;
+ if cb_C64_mem<>nil then cb_C64_mem.Visible:=False;
  cb_AFS_ownl.Ticked         :=False;
  cb_AFS_ownr.Ticked         :=False;
  cb_AFS_ownw.Ticked         :=False;

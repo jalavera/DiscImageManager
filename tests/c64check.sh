@@ -57,4 +57,6 @@ for i in range(used):
 print('  ok   t64 header and data') if bad==0 else sys.exit(1)
 PY
 bam $d/t64_as.d64; same $d/t64_as.d64 game $d/t64_GAME.bin; same $d/t64_as.d64 level2 $d/t64_LEVEL2.bin
+echo "== tap as d64"
+bam $d/tap_as.d64; same $d/tap_as.d64 ok $d/tap_OK.bin; same $d/tap_as.d64 bigdata $d/tap_BIGDATA.bin
 exit $status

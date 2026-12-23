@@ -1483,12 +1483,14 @@ end;
 Change the load address
 -------------------------------------------------------------------------------}
 function TDiscImage.UpdateLoadAddr(filename:String;newaddr:Cardinal;entry:Cardinal=0): Boolean;
+var
+ basic: Boolean=False;
 begin
  Result:=False;
  case GetMajorFormatNumber of
   diAcornDFS : Result:=UpdateDFSFileAddr(filename,newaddr,True); //Update DFS Load Address
   diAcornADFS: Result:=UpdateADFSFileAddr(filename,newaddr,True);//Update ADFS Load Address
-  diCommodore: exit;//Update Commodore 64/128 Load Address
+  diCommodore: Result:=CDRSetLoadAddress(filename,newaddr,basic)=0;//PRG Load Address
   diSinclair : exit;//Update Sinclair/Amstrad Load Address
   diAmiga    : exit;//Update AmigaDOS Load Address
   diAcornUEF : Result:=UpdateCFSFileAddr(entry,newaddr,True);    //Update CFS Load Address
