@@ -834,7 +834,8 @@ type
   function CtDecodeCFI: Boolean;
   procedure CtAssemble;
   function CtGeometry(var tracks: TCtTrackList;var tracklen: Cardinal): Boolean;
-  procedure CtCheckUnknown;
+  procedure CtCheckUnknown;
+  function CtGuessDOS(var shift: Boolean): Integer;
   function CtEncodeIMD: TDIByteArray;
   function CtEncodeCFI: TDIByteArray;
   //Commodore TAP files (raw tape)
@@ -1158,7 +1159,9 @@ type
   property UnknownFloppy: Boolean read FCtUnknown;
   property ContainerDamaged: Boolean read FCtDamaged;
   function CtSectorData(t,s: Integer): TDIByteArray;
-  function CtSummary: String;
+  function CtSummary: String;
+  function CanRebuildDOSBoot(var noboot: Boolean): String;
+  function RebuildDOSBoot: Boolean;
   property ContainerComment: String read FCtComment;
   function SaveTAP(filename: String;platform: Byte;ntsc: Boolean;var skipped: Integer): Boolean;
   function CDRLoadAddress(filename: String): Integer;
@@ -1308,6 +1311,7 @@ sub units. This is so each filing system can have it's own methods.}
 {$INCLUDE 'DiscImage_Spark.pas'}    //Module for SparkFS
 {$INCLUDE 'DiscImage_DOSPlus.pas'}  //Module for Acorn DOS Plus
 {$INCLUDE 'DiscImage_ISO.pas'}      //Module for ISO
-{$INCLUDE 'DiscImage_Containers.pas'}//ImageDisk, Teledisk and CFI floppy images
+{$INCLUDE 'DiscImage_Containers.pas'}//ImageDisk, Teledisk and CFI floppy images
+{$INCLUDE 'DiscImage_DOSBoot.pas'}//Rebuilding a DOS floppy's boot sector
 
 end.

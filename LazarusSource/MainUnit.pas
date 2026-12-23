@@ -2079,6 +2079,8 @@ var
  dir      : Cardinal=0;
  entry    : Cardinal=0;
  macclean : Boolean=False;
+ ok       : Boolean=False;
+ rebuilt  : Boolean=False;
 begin
  WriteToDebug('MainForm.OpenImage('+filename+')');
  //Show a progress message
@@ -2112,7 +2114,29 @@ begin
  //Add implied attributes to DFS/CFS/RFS
  Image.AddImpliedAttributes:=AddImpliedAttributes;
  //Load the image and create the catalogue
- if Image.LoadFromFile(filename) then
+ ok:=Image.LoadFromFile(filename);
+ rebuilt:=False;
+ {$IFNDEF DIMCONSOLE}
+ //A floppy disc with a filing system that is not known: show its sectors,
+ //and it may be opened as DOS if its boot sector is rebuilt
+ if(not ok)and(Image.UnknownFloppy)then
+ begin
+  ProgressForm.Hide;
+  rebuilt:=ShowUnknownDisc(Image,filename);
+  ok:=rebuilt;
+  if not ok then
+  begin
+   //Nothing stays open (the previous image has been replaced)
+   Image.Close;
+   ShowNewImage('');
+   UpdateImageInfo;
+   DisableControls;
+   HasChanged:=False;
+   exit;
+  end;
+ end;
+ {$ENDIF}
+ if ok then
  begin
   HasChanged:=False;
   //Keep a copy of the image as it was, until it is opened again
@@ -2143,6 +2167,8 @@ begin
   end;
   //Offer to remove any macOS metadata files (.DS_Store, ._*, .fseventsd...)
   macclean:=OfferMacFileRemoval or macclean;
+  //A rebuilt boot sector is a change to be saved (under another name)
+  if rebuilt then macclean:=True;
   //A Teledisk file that could only be read in part
   if Image.ContainerDamaged then ShowInfo('The disc image file is damaged or ends early: only the part that could be read is shown, and the rest of the disc is left empty.');
   //Update the display
@@ -2155,21 +2181,6 @@ begin
   end;
  end
  else
- {$IFNDEF DIMCONSOLE}
-  //A floppy disc with a filing system that is not known: show its sectors
-  if Image.UnknownFloppy then
-  begin
-   ProgressForm.Hide;
-   ShowUnknownDisc(Image,filename);
-   //Nothing stays open (the previous image has been replaced)
-   Image.Close;
-   ShowNewImage('');
-   UpdateImageInfo;
-   DisableControls;
-   HasChanged:=False;
-  end
-  else
- {$ENDIF}
   ReportError('"'+ExtractFilename(filename)
                  +'" has not been recognised as a valid disc image that '
                  +ApplicationTitle+' can open.');

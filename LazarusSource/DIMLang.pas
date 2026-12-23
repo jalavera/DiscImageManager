@@ -32,7 +32,14 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..479,0..1] of String = (
+ Pairs: array[0..486,0..1] of String = (
+  ('Rebuild the boot sector','Reconstrueix el sector d''arrencada'),
+  ('A DOS FAT for a floppy of this size has been found','S''ha trobat una FAT de DOS per a un disquet d''aquesta mida'),
+  ('A new boot sector, without a system, can be put on the disc so that its files can be read again.','Es pot posar al disc un sector d''arrencada nou, sense sistema, perquè se''n puguin tornar a llegir els arxius.'),
+  ('The disc has no boot sector at all, so everything moves on by one sector.','El disc no té cap sector d''arrencada, així que tot el contingut es desplaça un sector.'),
+  ('If the disc booted by itself (a game, a copy protection) or had a virus in its boot sector, it will no longer boot that way. The original file is not changed: save the result with another name.','Si el disc arrencava sol (un joc, una protecció anticòpia) o tenia un virus al sector d''arrencada, ja no arrencarà d''aquesta manera. El fitxer original no es modifica: deseu el resultat amb un altre nom.'),
+  ('Rebuild the boot sector?','Voleu reconstruir el sector d''arrencada?'),
+  ('The files could not be read, even with a new boot sector.','No s''han pogut llegir els arxius, ni tan sols amb un sector d''arrencada nou.'),
   ('The disc image file is damaged or ends early: only the part that could be read is shown, and the rest of the disc is left empty.','El fitxer de la imatge està malmès o s''acaba abans d''hora: només es mostra la part que s''ha pogut llegir, i la resta del disc queda buida.'),
   ('Unrecognised disc','Disc no reconegut'),
   ('Close','Tanca'),

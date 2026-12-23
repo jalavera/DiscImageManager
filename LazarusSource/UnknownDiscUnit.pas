@@ -15,7 +15,8 @@ uses
  Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Graphics,
  DiscImage, DIMLang;
 
-procedure ShowUnknownDisc(Image: TDiscImage;const filename: String);
+//True if the boot sector was rebuilt and the disc can now be opened as DOS
+function ShowUnknownDisc(Image: TDiscImage;const filename: String): Boolean;
 
 implementation
 
@@ -31,6 +32,7 @@ type
   procedure SectorClick(Sender: TObject);
   procedure SaveClick(Sender: TObject);
   procedure CloseClick(Sender: TObject);
+  procedure RebuildClick(Sender: TObject);
   procedure Fill;
  public
   constructor CreateFor(Image: TDiscImage;const filename: String);
@@ -71,7 +73,14 @@ var
   B.Enabled:=enabled;
   if ext='' then B.OnClick:=@CloseClick else B.OnClick:=@SaveClick;
   if ext='' then B.Align:=alRight;
+  if ext='rebuild' then
+  begin
+   B.OnClick:=@RebuildClick;
+   B.Align  :=alRight;
+  end;
  end;
+var
+ noboot: Boolean=False;
 begin
  inherited CreateNew(Application);
  FImage:=Image;
@@ -98,6 +107,9 @@ begin
  bottom.BevelOuter:=bvNone;
  bottom.AutoSize:=True;
  AddButton(_T('Close'),'',True);
+ //A DOS FAT was found: the boot sector can be rebuilt
+ if Image.CanRebuildDOSBoot(noboot)<>'' then
+  AddButton(_T('Rebuild the boot sector'),'rebuild',True);
  //(each new one goes to the left of the one before)
  AddButton(_T('Save as .cfi'),'.cfi',Image.CanSaveCFI);
  AddButton(_T('Save as .imd'),'.imd',Image.CanSaveIMD);
@@ -275,15 +287,41 @@ begin
 end;
 
 {-------------------------------------------------------------------------------
+Put a new boot sector, so that the files can be read again
+-------------------------------------------------------------------------------}
+procedure TUnknownDiscForm.RebuildClick(Sender: TObject);
+var
+ noboot: Boolean=False;
+ kind  : String;
+ msg   : String;
+begin
+ kind:=FImage.CanRebuildDOSBoot(noboot);
+ if kind='' then exit;
+ msg:=_T('A DOS FAT for a floppy of this size has been found')+': '+kind+'.'
+     +LineEnding+LineEnding
+     +_T('A new boot sector, without a system, can be put on the disc so that its files can be read again.');
+ if noboot then
+  msg:=msg+' '+_T('The disc has no boot sector at all, so everything moves on by one sector.');
+ msg:=msg+LineEnding+LineEnding
+     +_T('If the disc booted by itself (a game, a copy protection) or had a virus in its boot sector, it will no longer boot that way. The original file is not changed: save the result with another name.')
+     +LineEnding+LineEnding+_T('Rebuild the boot sector?');
+ if MessageDlg(msg,mtConfirmation,[mbYes,mbNo],0)<>mrYes then exit;
+ if FImage.RebuildDOSBoot then
+  ModalResult:=mrOK
+ else
+  MessageDlg(_T('The files could not be read, even with a new boot sector.'),mtError,[mbOK],0);
+end;
+
+{-------------------------------------------------------------------------------
 Show the disc
 -------------------------------------------------------------------------------}
-procedure ShowUnknownDisc(Image: TDiscImage;const filename: String);
+function ShowUnknownDisc(Image: TDiscImage;const filename: String): Boolean;
 var
  F: TUnknownDiscForm;
 begin
  F:=TUnknownDiscForm.CreateFor(Image,filename);
  try
-  F.ShowModal;
+  Result:=F.ShowModal=mrOK;
  finally
   F.Free;
  end;
