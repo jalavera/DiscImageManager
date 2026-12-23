@@ -485,7 +485,8 @@ begin
   //Each sector at its place
   total:=Int64(maxcyl+1)*nheads*spt*ssize;
   SetDataLength(total);
-  for ofs:=0 to total-1 do WriteByte($F6,ofs);
+  ofs:=0;  //(Int64 can not be a loop counter on 32 bit)
+  while ofs<total do begin WriteByte($F6,ofs); inc(ofs); end;
   SetLength(used,(maxcyl+1)*nheads*spt);
   for t:=0 to Length(FCtTracks)-1 do
    for s:=0 to Length(FCtTracks[t].secs)-1 do
@@ -1097,7 +1098,7 @@ var
   inc(n);
  end;
  procedure Literal(from,count: Int64);
- var x,y: Int64;
+ var x: Int64; y: Integer;
  begin
   while count>0 do
   begin
