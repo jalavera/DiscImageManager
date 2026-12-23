@@ -250,6 +250,8 @@ begin
   if(IDImage)and(readdisc)then ReadImage;
   //Return a true or false, depending on if FFormat is set.
   Result:=FFormat<>diInvalidImg;
+  //Not recognised, but a floppy disc: its tracks and sectors can be shown
+  if not Result then CtCheckUnknown;
   //Set the image filename, if a valid image
   If Result then imagefilename:=filename;
  end;

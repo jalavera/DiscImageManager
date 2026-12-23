@@ -534,7 +534,9 @@ begin
   //Are they within range?
   if ds*rs<GetDataLength then
    //Is there a FAT partition at the location pointed to by above?
-   if(Read16b(ctr+(ds*rs)+1)=$FFFF)and(ReadByte(ctr+(ds*rs))=md)then
+   //(the second entry, normally $FFF, is not always set: only the media
+   //byte and the $FF after it are checked)
+   if(ReadByte(ctr+(ds*rs)+1)=$FF)and(ReadByte(ctr+(ds*rs))=md)then
    begin
     //DOS Header location
     doshead:=ctr;
@@ -942,9 +944,10 @@ begin
  second:=((time AND$1F)*2)mod 60;
  //Range check
  if(month=0)or(month>12)then month :=1;
- if(day=0)or(day>31)    then day   :=1;
+ if(day=0)or(day>DaysInAMonth(year,month))then day:=1; //e.g. 29th Feb 2095
  //Encode
- Result:=EncodeDateTime(year,month,day,hour,minute,second,0);
+ if not TryEncodeDateTime(year,month,day,hour,minute,second,0,Result) then
+  Result:=0;
 end;
 
 {-------------------------------------------------------------------------------

@@ -25,6 +25,78 @@ begin
  FCtComment :='';
  FCtRawLen  :=0;
  FCtTrackLen:=0;
+ FCtUnknown :=False;
+ FCtDamaged :=False;
+end;
+
+{-------------------------------------------------------------------------------
+The image was not recognised: is it a floppy disc we can still show?
+(anything from a container, or a raw image of a usual floppy size)
+-------------------------------------------------------------------------------}
+procedure TDiscImage.CtCheckUnknown;
+var
+ tracks: TCtTrackList=nil;
+ tl    : Cardinal=0;
+begin
+ FCtUnknown:=False;
+ if GetDataLength=0 then exit;
+ if FCtKind>0 then FCtUnknown:=Length(FCtTracks)>0
+ else
+  if CtGeometry(tracks,tl) then
+  begin
+   //A raw image: its tracks are worked out from the size
+   FCtTracks  :=tracks;
+   FCtTrackLen:=tl;
+   FCtRawLen  :=GetDataLength;
+   FCtUnknown :=True;
+  end;
+end;
+
+{-------------------------------------------------------------------------------
+The contents of a sector of the container (track t, sector s)
+-------------------------------------------------------------------------------}
+function TDiscImage.CtSectorData(t,s: Integer): TDIByteArray;
+var
+ x: Integer;
+begin
+ Result:=nil;
+ if(t<0)or(t>=Length(FCtTracks))then exit;
+ if(s<0)or(s>=Length(FCtTracks[t].secs))then exit;
+ with FCtTracks[t].secs[s] do
+  if ofs>=0 then
+  begin
+   SetLength(Result,size);
+   for x:=0 to size-1 do
+    if ofs+x<GetDataLength then Result[x]:=ReadByte(ofs+x) else Result[x]:=0;
+  end
+  else Result:=Copy(data,0,Length(data));
+end;
+
+{-------------------------------------------------------------------------------
+A short description of the disc's layout (e.g. '40 cylinders, 2 sides, ...')
+-------------------------------------------------------------------------------}
+function TDiscImage.CtSummary: String;
+var
+ t,s,cyls,sides,secs,odd: Integer;
+begin
+ cyls:=0;
+ sides:=1;
+ secs:=0;
+ odd:=0;
+ for t:=0 to Length(FCtTracks)-1 do
+ begin
+  if FCtTracks[t].cyl+1>cyls then cyls:=FCtTracks[t].cyl+1;
+  if FCtTracks[t].head+1>sides then sides:=FCtTracks[t].head+1;
+  for s:=0 to Length(FCtTracks[t].secs)-1 do
+  begin
+   inc(secs);
+   if(FCtTracks[t].secs[s].ofs<0)or((FCtTracks[t].secs[s].flags AND 7)<>0)then
+    inc(odd);
+  end;
+ end;
+ Result:=IntToStr(cyls)+' cylinders, '+IntToStr(sides)+' side(s), '
+        +IntToStr(secs)+' sectors';
+ if odd>0 then Result:=Result+' ('+IntToStr(odd)+' unusual)';
 end;
 
 {-------------------------------------------------------------------------------
@@ -325,12 +397,15 @@ var
  total     : Int64=0;
  order     : array of Integer=nil;
  used      : array of Boolean=nil;
+ vbase,vspt: array[0..256] of Integer;
  procedure PutSector(var S: TCtSector;where: Int64);
  var x: Integer;
  begin
   S.ofs:=where;
+  //A sector that is not in the file (not read, or not used, as Teledisk
+  //leaves out) is left as a freshly formatted one: $F6
   for x:=0 to S.size-1 do
-   if x<Length(S.data) then WriteByte(S.data[x],where+x) else WriteByte(0,where+x);
+   if x<Length(S.data) then WriteByte(S.data[x],where+x) else WriteByte($F6,where+x);
   S.data:=nil; //Now in the raw image
  end;
 begin
@@ -354,34 +429,74 @@ begin
  k:=0;
  for n:=1 to Length(sizes)-1 do if counts[n]>counts[k] then k:=n;
  if Length(sizes)>0 then ssize:=sizes[k];
- //The geometry
+ //The geometry. Copy protected discs often have an odd track or sector
+ //(other size, number out of range, a far cylinder): the layout follows the
+ //tracks most of the disc has, and anything that does not fit stays aside
+ //(kept in FCtTracks, and saved again to ImageDisk)
+ for n:=0 to 256 do begin vbase[n]:=0; vspt[n]:=0; end;
  for t:=0 to Length(FCtTracks)-1 do
  begin
-  if FCtTracks[t].cyl>maxcyl then maxcyl:=FCtTracks[t].cyl;
   if FCtTracks[t].head+1>nheads then nheads:=FCtTracks[t].head+1;
+  //Lowest sector number and number of sectors of the usual size
+  k:=255;
+  n:=0;
   for s:=0 to Length(FCtTracks[t].secs)-1 do
-   if FCtTracks[t].secs[s].id<base then base:=FCtTracks[t].secs[s].id;
+   if FCtTracks[t].secs[s].size=ssize then
+   begin
+    inc(n);
+    if FCtTracks[t].secs[s].id<k then k:=FCtTracks[t].secs[s].id;
+   end;
+  if n>0 then
+  begin
+   inc(vbase[k]);        //Votes for the first sector number
+   inc(vspt[n AND$FF]);  //Votes for the sectors per track
+  end;
  end;
+ base:=0;
+ spt :=0;
+ for n:=1 to 255 do
+ begin
+  if vbase[n]>vbase[base] then base:=n;
+  if vspt[n]>vspt[spt] then spt:=n;
+ end;
+ //Cylinders: those with sectors that fit
+ n:=0;
+ k:=0;
  for t:=0 to Length(FCtTracks)-1 do
   for s:=0 to Length(FCtTracks[t].secs)-1 do
   begin
-   if FCtTracks[t].secs[s].size<>ssize then regular:=False;
-   if FCtTracks[t].secs[s].id-base+1>spt then spt:=FCtTracks[t].secs[s].id-base+1;
+   inc(k);
+   if(FCtTracks[t].secs[s].size=ssize)
+   and(FCtTracks[t].secs[s].id>=base)and(FCtTracks[t].secs[s].id<base+spt)then
+   begin
+    inc(n);
+    if FCtTracks[t].cyl>maxcyl then maxcyl:=FCtTracks[t].cyl;
+   end;
   end;
- if(spt>64)or(nheads>2)or(ssize=0)then regular:=False;
+ //Empty or odd tracks at the end still count (unformatted, or protection),
+ //so that the image keeps the size of the disc
+ for t:=0 to Length(FCtTracks)-1 do
+  if(FCtTracks[t].cyl>maxcyl)and(FCtTracks[t].cyl<=85)then
+   maxcyl:=FCtTracks[t].cyl;
+ //Most of the disc has to fit, otherwise one after the other
+ if(n*2<k)or(spt=0)or(spt>64)or(nheads>2)or(ssize=0)then regular:=False;
  if regular then
  begin
   //Each sector at its place
   total:=Int64(maxcyl+1)*nheads*spt*ssize;
   SetDataLength(total);
-  for ofs:=0 to total-1 do WriteByte(0,ofs);
+  for ofs:=0 to total-1 do WriteByte($F6,ofs);
   SetLength(used,(maxcyl+1)*nheads*spt);
   for t:=0 to Length(FCtTracks)-1 do
    for s:=0 to Length(FCtTracks[t].secs)-1 do
    begin
-    n:=(FCtTracks[t].cyl*nheads+FCtTracks[t].head)*spt
+    n:=-1;
+    if(FCtTracks[t].secs[s].size=ssize)and(FCtTracks[t].cyl<=maxcyl)
+    and(FCtTracks[t].secs[s].id>=base)and(FCtTracks[t].secs[s].id<base+spt)then
+     n:=(FCtTracks[t].cyl*nheads+FCtTracks[t].head)*spt
        +FCtTracks[t].secs[s].id-base;
-    if not used[n] then //A second sector with the same number stays aside
+    if n>=0 then if used[n] then n:=-1; //A second sector with the same number
+    if n>=0 then                        //stays aside, as any that does not fit
     begin
      used[n]:=True;
      PutSector(FCtTracks[t].secs[s],Int64(n)*ssize);
@@ -548,6 +663,7 @@ var
  q     : Integer=0;
  S     : TCtSector;
  T     : TCtTrack;
+ bad   : Boolean=False;
 begin
  Result:=False;
  SetLength(src,GetDataLength);
@@ -592,7 +708,7 @@ begin
   SetLength(T.secs,n);
   for i:=0 to n-1 do
   begin
-   if p+6>Length(body) then exit;
+   if p+6>Length(body) then begin bad:=True; break; end;
    S.cyl  :=body[p];
    S.head :=body[p+1];
    S.id   :=body[p+2];
@@ -607,7 +723,7 @@ begin
    if(syn AND $30)<>0 then S.flags:=S.flags OR 4 //No data
    else
    begin
-    if p+3>Length(body) then exit;
+    if p+3>Length(body) then begin bad:=True; break; end;
     dlen:=body[p]+body[p+1]*$100;
     enc :=body[p+2];
     inc(p,3);
@@ -661,15 +777,29 @@ begin
        end;
       end;
      end;
-    else exit; //Unknown encoding
+    else begin bad:=True; break; end; //Unknown encoding
     end;
     inc(p,dlen-1);
    end;
    T.secs[i]:=S;
   end;
+  //A file that ends early (or is damaged): keep what could be read
+  if bad then
+  begin
+   SetLength(T.secs,i);
+   if i>0 then
+   begin
+    SetLength(FCtTracks,Length(FCtTracks)+1);
+    FCtTracks[Length(FCtTracks)-1]:=T;
+   end;
+   FCtDamaged:=True;
+   break;
+  end;
   SetLength(FCtTracks,Length(FCtTracks)+1);
   FCtTracks[Length(FCtTracks)-1]:=T;
  end;
+ //The file has to end with the end marker
+ if(p>=Length(body))or(body[p]<>$FF)then FCtDamaged:=True;
  if Length(FCtTracks)=0 then exit;
  FCtKind:=2;
  CtAssemble;
@@ -748,6 +878,12 @@ var
  total,cyls   : Cardinal;
  c,h,s        : Cardinal;
  mode         : Byte=5;
+ i            : Integer;
+const
+ //Usual PC floppy sizes: size, sectors per track, sides
+ STD: array[0..8,0..2] of Cardinal=((163840,8,1),(184320,9,1),(327680,8,2),
+       (368640,9,2),(655360,8,2),(737280,9,2),(1228800,15,2),(1474560,18,2),
+       (2949120,36,2));
 begin
  Result:=False;
  tracks:=nil;
@@ -758,6 +894,19 @@ begin
  nheads:=ReadByte(26)+ReadByte(27)*$100;
  total:=ReadByte(19)+ReadByte(20)*$100;
  if total=0 then total:=ReadByte(32)+ReadByte(33)shl 8+ReadByte(34)shl 16+ReadByte(35)shl 24;
+ //No (good) BPB, as on discs that boot their own system: go by the size
+ //(only when nothing else was recognised: other systems have other layouts)
+ if(FFormat=diInvalidImg)and(FCtKind=0)then
+ if((bps<>128)and(bps<>256)and(bps<>512)and(bps<>1024))or(spt=0)or(spt>63)
+ or(nheads=0)or(nheads>2)or(total*bps<>GetDataLength)then
+  for i:=0 to High(STD) do
+   if GetDataLength=STD[i,0] then
+   begin
+    bps   :=512;
+    spt   :=STD[i,1];
+    nheads:=STD[i,2];
+    total :=STD[i,0]div 512;
+   end;
  //Only floppy disc sized: 128 to 1024 bytes a sector, up to 63 a track
  if((bps<>128)and(bps<>256)and(bps<>512)and(bps<>1024))or(spt=0)or(spt>63)or(nheads=0)or(nheads>2)then exit;
  if total*bps<>GetDataLength then exit;
@@ -902,7 +1051,8 @@ begin
    same:=True;
    for k:=1 to Length(sec)-1 do if sec[k]<>sec[0] then same:=False;
    //A sector that could not be read stays so, if it is still blank
-   if((tracks[t].secs[s].flags AND 4)<>0)and same and((Length(sec)=0)or(sec[0]=0))then
+   if((tracks[t].secs[s].flags AND 4)<>0)and same
+   and((Length(sec)=0)or(sec[0]=0)or(sec[0]=$F6))then
     Put(0)
    else
    begin

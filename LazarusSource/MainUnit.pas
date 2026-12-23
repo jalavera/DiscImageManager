@@ -777,7 +777,7 @@ uses
   AboutUnit,NewImageUnit,ImageDetailUnit,ProgressUnit,SearchUnit,
   CustomDialogueUnit,ErrorLogUnit,SettingsUnit,ImportSelectorUnit,
   PWordEditorUnit,AFSPartitionUnit,ChangeInterleaveUnit,CSVPrefUnit,
-  ImageReportUnit,FileDragOut,{$ENDIF}ConsoleAppUnit,DIMLang;
+  ImageReportUnit,FileDragOut,UnknownDiscUnit,{$ENDIF}ConsoleAppUnit,DIMLang;
 
 const
  //Sort Files orders (the Tag of each menu item is the index)
@@ -2143,6 +2143,8 @@ begin
   end;
   //Offer to remove any macOS metadata files (.DS_Store, ._*, .fseventsd...)
   macclean:=OfferMacFileRemoval or macclean;
+  //A Teledisk file that could only be read in part
+  if Image.ContainerDamaged then ShowInfo('The disc image file is damaged or ends early: only the part that could be read is shown, and the rest of the disc is left empty.');
   //Update the display
   ShowNewImage(Image.Filename);
   //Mark the image as changed, if anything was removed
@@ -2153,6 +2155,21 @@ begin
   end;
  end
  else
+ {$IFNDEF DIMCONSOLE}
+  //A floppy disc with a filing system that is not known: show its sectors
+  if Image.UnknownFloppy then
+  begin
+   ProgressForm.Hide;
+   ShowUnknownDisc(Image,filename);
+   //Nothing stays open (the previous image has been replaced)
+   Image.Close;
+   ShowNewImage('');
+   UpdateImageInfo;
+   DisableControls;
+   HasChanged:=False;
+  end
+  else
+ {$ENDIF}
   ReportError('"'+ExtractFilename(filename)
                  +'" has not been recognised as a valid disc image that '
                  +ApplicationTitle+' can open.');
@@ -2413,10 +2430,12 @@ end;
 {------------------------------------------------------------------------------}
 procedure TMainForm.ResizeClick(Sender: TObject);
 const
- Labels: array[0..12] of String=('360 KB','720 KB','1.2 MB','1.44 MB','2.88 MB',
+ Labels: array[0..15] of String=('160 KB','180 KB','320 KB',
+                                 '360 KB','720 KB','1.2 MB','1.44 MB','2.88 MB',
                                  '10 MB','20 MB','32 MB','64 MB','128 MB',
                                  '256 MB','512 MB','1024 MB');
- Sizes : array[0..12] of QWord=(368640,737280,1228800,1474560,2949120,
+ Sizes : array[0..15] of QWord=(163840,184320,327680,
+                                368640,737280,1228800,1474560,2949120,
                                 10485760,20971520,33554432,67108864,134217728,
                                 268435456,536870912,1073741824);
 var
@@ -2538,7 +2557,7 @@ begin
  finally
   F.Free;
  end;
- if newsize<180*1024 then
+ if newsize<160*1024 then
  begin
   ReportError('That size is not valid');
   exit;
@@ -5674,6 +5693,10 @@ begin
      //Get the detected format string
      fmt:=NewImage.FormatString;
     end;
+    //A floppy disc with a filing system that is not known: open it to show
+    //its tracks and sectors, unless there is an image to add it to
+    if(open=$00)and(NewImage.UnknownFloppy)and(Image.Filename.IsEmpty)then
+     open:=$01;
     //Is there something loaded?
     if not Image.Filename.IsEmpty then open:=open OR $02; //Something is open
     if((NewImage.FormatNumber=diAcornDFS<<4+0)

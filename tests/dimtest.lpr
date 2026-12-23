@@ -406,6 +406,8 @@ end;
 
 {Makes a new volume of a different size and/or FAT type, copies all the
  files into it (as the GUI does), and checks that everything is there}
+var
+ ResizeOut: String=''; //If given, the resized image is saved there
 function ResizeTest(filename: String;newsize: QWord;newfat: Byte): Boolean;
 var
  Old, N, Check: TDiscImage;
@@ -497,6 +499,7 @@ begin
           Length(Check.Disc[0].Entries),' root entries, first ',
           Check.Disc[0].Entries[0].Filename,' at ',Check.Disc[0].Entries[0].Sector);
  A.Free; B.Free;
+ if ResizeOut<>'' then N.SaveToFile(ResizeOut);
  Check.Free; N.Free; Old.Free;
 end;
 
@@ -624,6 +627,12 @@ begin
      if d=0 then
       for e:=0 to Length(Image.Disc[d].Entries)-1 do
        WriteLn('   ',Image.Disc[d].Entries[e].Filename);
+    end;
+    //resize <bytes> <output>: resize (FAT12) and save, e.g. to boot it
+    if ParamStr(2)='resize' then
+    begin
+     ResizeOut:=ParamStr(4);
+     if not ResizeTest(ParamStr(1),StrToInt(ParamStr(3)),diFAT12) then ExitCode:=3;
     end;
     if(ParamStr(2)='defrag')and(not DefragTest(Image,False))then ExitCode:=3;
     if(ParamStr(2)='defrag')then

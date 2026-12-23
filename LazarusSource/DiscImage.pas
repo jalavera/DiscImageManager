@@ -457,6 +457,8 @@ type
   FCtComment    : String;       //IMD/TD0 comment
   FCtRawLen     : Int64;        //Length of the raw image made from it
   FCtTrackLen   : Cardinal;     //CFI: bytes in a track
+  FCtUnknown    : Boolean;      //A floppy whose filing system is not known
+  FCtDamaged    : Boolean;      //The container file is damaged or ends early
   FDOSVolEntry  : Integer;      //Position of the volume name in the root (DOS)
   FDOSPartList  : array of TDOSMBRPart;//DOS partitions found in an MBR
   FDOSPartChoice: Integer;      //Which of those partitions is open
@@ -831,7 +833,8 @@ type
   function CtDecodeTD0: Boolean;
   function CtDecodeCFI: Boolean;
   procedure CtAssemble;
-  function CtGeometry(var tracks: TCtTrackList;var tracklen: Cardinal): Boolean;
+  function CtGeometry(var tracks: TCtTrackList;var tracklen: Cardinal): Boolean;
+  procedure CtCheckUnknown;
   function CtEncodeIMD: TDIByteArray;
   function CtEncodeCFI: TDIByteArray;
   //Commodore TAP files (raw tape)
@@ -1151,6 +1154,11 @@ type
   function CanSaveCFI: Boolean;
   function ContainerExt: String;
   property ContainerKind: Byte read FCtKind;
+  property ContainerTracks: TCtTrackList read FCtTracks;
+  property UnknownFloppy: Boolean read FCtUnknown;
+  property ContainerDamaged: Boolean read FCtDamaged;
+  function CtSectorData(t,s: Integer): TDIByteArray;
+  function CtSummary: String;
   property ContainerComment: String read FCtComment;
   function SaveTAP(filename: String;platform: Byte;ntsc: Boolean;var skipped: Integer): Boolean;
   function CDRLoadAddress(filename: String): Integer;
