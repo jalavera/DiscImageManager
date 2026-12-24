@@ -32,7 +32,16 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..533,0..1] of String = (
+ Pairs: array[0..542,0..1] of String = (
+  ('Compact...','Compacta...'),
+  ('Compact the tape','Compacta la cinta'),
+  ('Take out blocks that belong to no file','Treu els blocs que no són de cap arxiu'),
+  ('Take out bursts of noise (under a tenth of a second)','Treu el soroll (polsos solts de menys d''una dècima de segon)'),
+  ('Take out everything that is not understood (other loaders too!)','Treu tot el que no s''entén (també els altres carregadors!)'),
+  ('Pauses one after the other become one, at most (seconds):','Les pauses seguides esdevenen una de sola, com a màxim (segons):'),
+  ('Compact','Compacta'),
+  ('%d block(s) taken out or shortened: the tape goes from %s s to %s s.','S''han tret o escurçat %d blocs: la cinta passa de %s s a %s s.'),
+  ('There was nothing to take out.','No hi havia res per treure.'),
   ('Tape blocks and pulses...','Blocs i polsos de la cinta...'),
   ('(folders only fit on a 1581; a tape only holds PRG and SEQ files)','(les carpetes només caben en un 1581; una cinta només admet arxius PRG i SEQ)'),
   ('Unknown (kept as it is)','Desconegut (es conserva tal com és)'),

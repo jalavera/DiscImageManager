@@ -12,7 +12,7 @@ interface
 
 uses
  Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls, ComCtrls, Dialogs,
- Graphics, Math, DiscImage, DIMLang;
+ Graphics, Math, Spin, DiscImage, DIMLang;
 
 //True if the tape was changed
 function ShowTapeBlocks(Image: TDiscImage): Boolean;
@@ -43,6 +43,8 @@ type
   procedure InsertDataClick(Sender: TObject);
   procedure InsertTapClick(Sender: TObject);
   procedure DeleteClick(Sender: TObject);
+  procedure CompactClick(Sender: TObject);
+  function TapeSeconds: Double;
   procedure UpClick(Sender: TObject);
   procedure DownClick(Sender: TObject);
   procedure CloseClick(Sender: TObject);
@@ -140,6 +142,7 @@ begin
  bottom.Align:=alBottom;
  bottom.BevelOuter:=bvNone;
  bottom.AutoSize:=True;
+ Btn(_T('Compact...'),@CompactClick,alRight);
  Btn(_T('Close'),@CloseClick,alRight);
  Btn(_T('Down'),@DownClick);
  Btn(_T('Up'),@UpClick);
@@ -635,6 +638,101 @@ begin
   Fill;
   Reselect(i);
  end;
+end;
+
+//How long the tape is
+function TTapeForm.TapeSeconds: Double;
+var
+ i,k: Integer;
+ c  : TTapCardinals;
+begin
+ Result:=0;
+ for i:=0 to FImage.TapBlockCount-1 do
+ begin
+  c:=FImage.TapBlockPulses(i);
+  for k:=0 to Length(c)-1 do Result:=Result+c[k];
+ end;
+ Result:=Result/FImage.TapClockHz;
+end;
+
+{-------------------------------------------------------------------------------
+Compact the tape: what to take out
+-------------------------------------------------------------------------------}
+procedure TTapeForm.CompactClick(Sender: TObject);
+var
+ F       : TForm;
+ cOrphan,
+ cNoise,
+ cUnknown,
+ cPause  : TCheckBox;
+ secs    : TFloatSpinEdit;
+ okb,canc: TButton;
+ y,n     : Integer;
+ before  : Double;
+ function Check(const cap: String;on: Boolean): TCheckBox;
+ begin
+  Result:=TCheckBox.Create(F);
+  Result.Parent:=F;
+  Result.Caption:=cap;
+  Result.Checked:=on;
+  Result.Left:=12;
+  Result.Top:=y;
+  inc(y,28);
+ end;
+begin
+ F:=TForm.CreateNew(Self);
+ try
+  F.Caption:=_T('Compact the tape');
+  F.BorderStyle:=bsDialog;
+  F.Position:=poOwnerFormCenter;
+  F.Width:=560;
+  y:=12;
+  cOrphan :=Check(_T('Take out blocks that belong to no file'),True);
+  cNoise  :=Check(_T('Take out bursts of noise (under a tenth of a second)'),True);
+  cUnknown:=Check(_T('Take out everything that is not understood (other loaders too!)'),False);
+  cPause  :=Check(_T('Pauses one after the other become one, at most (seconds):'),True);
+  secs:=TFloatSpinEdit.Create(F);
+  secs.Parent:=F;
+  secs.Left:=40;
+  secs.Top:=y;
+  secs.Width:=90;
+  secs.MinValue:=0.1;
+  secs.MaxValue:=60;
+  secs.Increment:=0.5;
+  secs.DecimalPlaces:=1;
+  secs.Value:=2;
+  inc(y,40);
+  okb:=TButton.Create(F);
+  okb.Parent:=F;
+  okb.Caption:=_T('Compact');
+  okb.ModalResult:=mrOK;
+  okb.Default:=True;
+  okb.SetBounds(F.Width-200,y,90,30);
+  canc:=TButton.Create(F);
+  canc.Parent:=F;
+  canc.Caption:=_T('Cancel');
+  canc.ModalResult:=mrCancel;
+  canc.Cancel:=True;
+  canc.SetBounds(F.Width-100,y,90,30);
+  F.Height:=y+44;
+  if F.ShowModal<>mrOK then exit;
+  before:=TapeSeconds;
+  if cPause.Checked then
+   n:=FImage.TapCompact(cOrphan.Checked,cNoise.Checked,cUnknown.Checked,secs.Value)
+  else
+   n:=FImage.TapCompact(cOrphan.Checked,cNoise.Checked,cUnknown.Checked,0);
+ finally
+  F.Free;
+ end;
+ if n>0 then
+ begin
+  FChanged:=True;
+  Fill;
+  Reselect(0);
+  MessageDlg(Format(_T('%d block(s) taken out or shortened: the tape goes from %s s to %s s.'),
+             [n,FormatFloat('0.0',before),FormatFloat('0.0',TapeSeconds)]),mtInformation,[mbOK],0);
+ end
+ else MessageDlg(_T('There was nothing to take out.'),mtInformation,[mbOK],0);
 end;
 
 procedure TTapeForm.UpClick(Sender: TObject);

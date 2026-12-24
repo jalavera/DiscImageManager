@@ -247,17 +247,29 @@ begin
  Check(blk>=0,'find a header');
  Check(J.TapDeleteBlock(blk) and (Length(J.Disc[0].Entries)=4),'delete it: the file goes');
  Check(J.TapLostBlocks>0,'its data blocks are left on their own');
+ //Compact: the blocks of no file go, pauses together become one
+ n:=J.TapBlockCount;
+ k:=J.TapCompact(True,True,False,1.0);
+ Check((k>0)and(J.TapLostBlocks=0)and(J.TapBlockCount<n),'compact ('+IntToStr(k)+' taken out or shortened)');
+ Check(Has(J,'RENAMED','PRG',MakeBasic($0801)) and Has(J,'SEQFILE','SEQ',seq)
+   and Has(J,'LONGSEQ','SEQ',lseq),'the files are all still there');
+ Check(J.TapBlock(0).kind=tbRaw,'what is not known stays (unless asked)');
+ Check(J.TapCompact(False,False,True,0)=1,'and goes, when asked');
+ for k:=0 to J.TapBlockCount-2 do
+  if(J.TapBlock(k).kind=tbPause)and(J.TapBlock(k+1).kind=tbPause)then Check(False,'two pauses together');
+ J.SaveToFile(Dir+'compact.tap');
  b:=Data(50,5);
- Check(J.TapInsertData(1,b,tbCBMData),'insert a data block');
- k:=1;
- while(k<J.TapBlockCount)and(J.TapBlock(k).kind<>tbCBMData)do inc(k);
- Check(Same(J.TapBlock(k).data,b),'its contents');
+ Check(J.TapInsertData(J.TapBlockCount,b,tbCBMData),'insert a data block (at the end)');
+ k:=J.TapBlockCount-1;
+ while(k>0)and not((J.TapBlock(k).kind=tbCBMData)and Same(J.TapBlock(k).data,b))do dec(k);
+ Check((k>0)and Same(J.TapBlock(k).data,b),'its contents');
  blk:=J.TapBlock(k).p1;
- Check(J.TapMoveBlock(k,1),'move a block');
+ Check(J.TapMoveBlock(k,-1),'move a block');
  n:=-1;
  for p:=0 to J.TapBlockCount-1 do
   if(J.TapBlock(p).kind=tbCBMData)and Same(J.TapBlock(p).data,b)then n:=p;
- Check((n>=0)and(J.TapBlock(n).p1>blk),'it is further along');
+ Check((n>=0)and(J.TapBlock(n).p1<blk),'it is further back');
+ if n>=0 then WriteLn('   p1=',J.TapBlock(n).p1);
  Check(Has(J,'RENAMED','PRG',MakeBasic($0801)) and Has(J,'SEQFILE','SEQ',seq),'the files are still there');
  J.Free;
 

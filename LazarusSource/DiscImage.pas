@@ -1216,6 +1216,7 @@ type
   function TapMoveBlock(i,dir: Integer): Boolean;
   function TapInsertData(i: Integer;const data: TDIByteArray;kind: Byte): Boolean;
   function TapInsertTap(i: Integer;const tapfile: TDIByteArray): Boolean;
+  function TapCompact(orphans,noise,unknown: Boolean;maxpause: Double): Integer;
   function TapMicroseconds(cyc: Cardinal): Double;
   function CDRLoadAddress(filename: String): Integer;
   function CDRSetLoadAddress(filename: String;addr: Integer;var basic: Boolean): Integer;
