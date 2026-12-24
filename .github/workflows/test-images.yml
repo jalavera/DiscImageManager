@@ -44,6 +44,10 @@ jobs:
           fpc -FuLazarusSource -FEbuild tests/cttest.lpr
           python3 tests/mkimg.py tests/macfloppy.img.spec build/ct_floppy.img
           python3 tests/ctcheck.py build/cttest build/ct_floppy.img build/ct
+      - name: Commodore tape recordings (TAP)
+        run: |
+          fpc -FuLazarusSource -FEbuild tests/taptest.lpr
+          ./build/taptest build/tap
 
   # The same tests with a 32 bit Windows build, as the 32 bit code paths differ
   test-win32:
@@ -73,6 +77,8 @@ jobs:
           New-Item -ItemType Directory -Force build | Out-Null
           & $env:FPC -gl -FuLazarusSource -FEbuild tests/dimtest.lpr
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+          & $env:FPC -gl -FuLazarusSource -FEbuild tests/taptest.lpr
+          if ($LASTEXITCODE -ne 0) { throw 'build failed' }
       - name: Open the test images
         shell: bash
         run: |
@@ -89,4 +95,5 @@ jobs:
             timeout 600 ./build/dimtest.exe "build/$name" $arg > "build/$name.log" 2>&1 || status=1
             grep -v 'progress:' "build/$name.log" | head -400
           done
+          ./build/taptest.exe build/tap || status=1
           exit $status
