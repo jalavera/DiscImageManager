@@ -60,6 +60,26 @@ type
   secs         : array of TCtSector; //In the order they are on the track
  end;
  TCtTrackList = array of TCtTrack;
+ //Commodore TAP: a block of the tape (a file's header or data, with both its
+ //copies, leader and trailer), or pulses that are not one (pauses, a loader
+ //that is not known)
+ TTapBlock = record
+  kind  : Byte;          //tbRaw, tbPause, tbCBMHeader...
+  data  : TDIByteArray;  //What it holds (without sync, checksum)
+  good  : Boolean;       //Read without errors
+  copies: Byte;          //CBM: copies found (1 or 2)
+  ofs,                   //Where its pulses are in the TAP (from $14)
+  len   : Cardinal;
+  p1,pn : Integer;       //Its first pulse and how many
+  raw   : TDIByteArray;  //Pulses made for it (a new block), when ofs=0
+  fileno: Integer;       //File it belongs to, or -1
+ end;
+ TTapBlockList = array of TTapBlock;
+ TTapCardinals = array of Cardinal;
+const
+ //Kinds of TAP block
+ tbRaw=0; tbPause=1; tbCBMHeader=2; tbCBMData=3; tbTTHeader=4; tbTTData=5;
+type
 //Type of file header for DSK
  TDSKHeaderType = (diNone,diSOFT968,diPLUS3DOS,diOther);
 //Map or FAT type
@@ -452,6 +472,12 @@ type
   FTapNames     : TDIByteArrayList; //Commodore TAP: files decoded from the tape
   FTapDatas     : TDIByteArrayList;
   FTapLost      : Integer;      //Commodore TAP: blocks that could not be read
+  FTapTypes     : TDIByteArray; //Commodore TAP: file types (1 SEQ, 2 PRG)
+  FTapEnc       : TDIByteArray; //  and how they are recorded (1 ROM, 2 Turbo Tape)
+  FTapHdrType   : TDIByteArray; //  and their header type byte
+  FTapBlocks    : TTapBlockList;//  the blocks of the tape
+  FTapCyc       : TTapCardinals;//  length of each pulse (cycles) (whole waves)
+  FTapPOfs      : TTapCardinals;//  where each pulse is in the file
   FCtKind       : Byte;         //Opened from a container: 0 none, 1 IMD, 2 TD0, 3 CFI
   FCtTracks     : TCtTrackList; //Tracks and sectors of that container
   FCtComment    : String;       //IMD/TD0 comment
@@ -833,8 +859,8 @@ type
   function CtDecodeTD0: Boolean;
   function CtDecodeCFI: Boolean;
   procedure CtAssemble;
-  function CtGeometry(var tracks: TCtTrackList;var tracklen: Cardinal): Boolean;
-  procedure CtCheckUnknown;
+  function CtGeometry(var tracks: TCtTrackList;var tracklen: Cardinal): Boolean;
+  procedure CtCheckUnknown;
   function CtGuessDOS(var shift: Boolean): Integer;
   function CtEncodeIMD: TDIByteArray;
   function CtEncodeCFI: TDIByteArray;
@@ -842,6 +868,16 @@ type
   function CDRIsTap: Boolean;
   function ID_TAP: Boolean;
   procedure CDRReadTap;
+  procedure TapPulseList;
+  procedure TapDecode;
+  function TapSerialise(const cyc: TTapCardinals): TDIByteArray;
+  function TapEncodeCBM(const data: TDIByteArray;leader: Integer;
+                        pause: Integer;platform: Byte): TTapBlock;
+  function TapEncodeTT(const data: TDIByteArray;header: Boolean): TTapBlock;
+  function TapFileBlocks(const name,data: TDIByteArray;typ,enc,htype: Byte): TTapBlockList;
+  procedure TapRebuild(const blocks: TTapBlockList);
+  function CDRTapParse(var names,datas: TDIByteArrayList;var types: TDIByteArray): Integer;
+  procedure CDRTapStore(const names,datas: TDIByteArrayList;const types: TDIByteArray);
   function CDRReplaceData(filename: String;const buffer: TDIByteArray): Boolean;
   //Sinclair Spectrum +3/Amstrad Routines
   function ID_Sinclair: Boolean;
@@ -1159,11 +1195,28 @@ type
   property UnknownFloppy: Boolean read FCtUnknown;
   property ContainerDamaged: Boolean read FCtDamaged;
   function CtSectorData(t,s: Integer): TDIByteArray;
-  function CtSummary: String;
-  function CanRebuildDOSBoot(var noboot: Boolean): String;
+  function CtSummary: String;
+  function CanRebuildDOSBoot(var noboot: Boolean): String;
   function RebuildDOSBoot: Boolean;
   property ContainerComment: String read FCtComment;
-  function SaveTAP(filename: String;platform: Byte;ntsc: Boolean;var skipped: Integer): Boolean;
+  function SaveTAP(filename: String;platform: Byte;ntsc: Boolean;var skipped: Integer;
+                   turbo: Boolean=False): Boolean;
+  //The blocks of a TAP (for the tape window)
+  function TapBlockCount: Integer;
+  function TapPlatform: Byte;
+  function TapNTSC: Boolean;
+  function TapVersion: Byte;
+  function TapClockHz: Integer;
+  function TapBlock(i: Integer): TTapBlock;
+  function TapBlockPulses(i: Integer): TTapCardinals;
+  function TapBlockRaw(i: Integer): TDIByteArray;
+  function TapBlockAsTap(i: Integer): TDIByteArray;
+  function TapBlockName(i: Integer): String;
+  function TapDeleteBlock(i: Integer): Boolean;
+  function TapMoveBlock(i,dir: Integer): Boolean;
+  function TapInsertData(i: Integer;const data: TDIByteArray;kind: Byte): Boolean;
+  function TapInsertTap(i: Integer;const tapfile: TDIByteArray): Boolean;
+  function TapMicroseconds(cyc: Cardinal): Double;
   function CDRLoadAddress(filename: String): Integer;
   function CDRSetLoadAddress(filename: String;addr: Integer;var basic: Boolean): Integer;
   property TapLostBlocks: Integer read FTapLost;
@@ -1303,7 +1356,8 @@ sub units. This is so each filing system can have it's own methods.}
 {$INCLUDE 'DiscImage_ADFS.pas'}     //Module for Acorn ADFS
 {$INCLUDE 'DiscImage_AFS.pas'}      //Module for Acorn File Server
 {$INCLUDE 'DiscImage_DFS.pas'}      //Module for Acorn/Watford DFS
-{$INCLUDE 'DiscImage_C64.pas'}      //Module for Commodore 1541/1571/1581
+{$INCLUDE 'DiscImage_C64.pas'}
+{$INCLUDE 'DiscImage_Tap.pas'}      //Commodore TAP (raw tape) files      //Module for Commodore 1541/1571/1581
 {$INCLUDE 'DiscImage_Spectrum.pas'} //Module for Spectrum +3/Amstrad DSK
 {$INCLUDE 'DiscImage_Amiga.pas'}    //Module for Commodore AmigaDOS
 {$INCLUDE 'DiscImage_CFS.pas'}      //Module for Acorn Cassette Filing System (UEF)
@@ -1311,7 +1365,7 @@ sub units. This is so each filing system can have it's own methods.}
 {$INCLUDE 'DiscImage_Spark.pas'}    //Module for SparkFS
 {$INCLUDE 'DiscImage_DOSPlus.pas'}  //Module for Acorn DOS Plus
 {$INCLUDE 'DiscImage_ISO.pas'}      //Module for ISO
-{$INCLUDE 'DiscImage_Containers.pas'}//ImageDisk, Teledisk and CFI floppy images
+{$INCLUDE 'DiscImage_Containers.pas'}//ImageDisk, Teledisk and CFI floppy images
 {$INCLUDE 'DiscImage_DOSBoot.pas'}//Rebuilding a DOS floppy's boot sector
 
 end.

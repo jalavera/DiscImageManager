@@ -679,7 +679,7 @@ begin
   //Can only write a file that will fit on the disc, or CFS
   if(count<=FPartitions[file_details.Side].FreeSpace)
   or(GetMajorFormatNumber=diAcornUEF)
-  or((GetMajorFormatNumber=diCommodore)and(GetMinorFormatNumber=5))//T64
+  or((GetMajorFormatNumber=diCommodore)and(GetMinorFormatNumber in[5,6]))//T64, TAP
   or(GetMajorFormatNumber=diSpark)then
    case GetMajorFormatNumber of
     diAcornDFS :Result:=WriteDFSFile(file_details,buffer);     //Write DFS

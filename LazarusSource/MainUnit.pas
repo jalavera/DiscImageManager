@@ -477,6 +477,8 @@ type
   procedure TreeExpandClick(Sender: TObject);
   function IsBootNode(Node: TTreeNode): Boolean;
   procedure ResizeClick(Sender: TObject);
+  procedure TapeBlocksClick(Sender: TObject);
+  function TapFilter: Integer;
   procedure BackupClick(Sender: TObject);
   procedure MakeBackup(filename: String);
   procedure DoResize(newsize: QWord;newfat: Byte);
@@ -562,6 +564,7 @@ type
    popChangeAttr       :TMenuItem;
    TreePopup           :TPopupMenu; //Right click on a tree arrow
    menuResize,
+   menuTapeBlocks,
    menuBackup          :TMenuItem;
    FMakeBackup         :Boolean; //Keep a .bak copy of each image opened
    TreePopupNode       :TTreeNode;
@@ -777,7 +780,7 @@ uses
   AboutUnit,NewImageUnit,ImageDetailUnit,ProgressUnit,SearchUnit,
   CustomDialogueUnit,ErrorLogUnit,SettingsUnit,ImportSelectorUnit,
   PWordEditorUnit,AFSPartitionUnit,ChangeInterleaveUnit,CSVPrefUnit,
-  ImageReportUnit,FileDragOut,UnknownDiscUnit,{$ENDIF}ConsoleAppUnit,DIMLang;
+  ImageReportUnit,FileDragOut,UnknownDiscUnit,TapeViewUnit,{$ENDIF}ConsoleAppUnit,DIMLang;
 
 const
  //Sort Files orders (the Tag of each menu item is the index)
@@ -2345,6 +2348,10 @@ var
 begin
  ok:=(Image<>nil)and(Image.MajorFormatNumber=diDOSPlus)and(Length(Image.Disc)>0);
  if menuResize<>nil then menuResize.Enabled:=ok;
+ //The blocks of a tape recording
+ if menuTapeBlocks<>nil then
+  menuTapeBlocks.Enabled:=(Image<>nil)and(Image.MajorFormatNumber=diCommodore)
+                          and(Image.MinorFormatNumber=6);
  if menuSortFiles<>nil then menuSortFiles.Enabled:=ok;
  if btn_SortFiles<>nil then btn_SortFiles.Enabled:=ok;
  //Change Attributes needs something selected (the root means everything)
@@ -2439,6 +2446,34 @@ end;
 {------------------------------------------------------------------------------}
 //Make a DOS volume bigger or smaller, and/or change its FAT type
 {------------------------------------------------------------------------------}
+{------------------------------------------------------------------------------}
+//The Save As type that is the open TAP's machine and video system
+{------------------------------------------------------------------------------}
+const
+ //Save As types (from 4): VIC-20 PAL, NTSC; C64 PAL, NTSC; C16 PAL, NTSC; Turbo
+ TapPlat: array[4..10] of Byte=(1,1,0,0,2,2,0);
+
+function TMainForm.TapFilter: Integer;
+begin
+ case Image.TapPlatform of
+  1: Result:=5;
+  2: Result:=9;
+ else Result:=7;
+ end;
+ if Image.TapNTSC then inc(Result);
+end;
+
+procedure TMainForm.TapeBlocksClick(Sender: TObject);
+begin
+ if(Image=nil)or(Image.MajorFormatNumber<>diCommodore)or(Image.MinorFormatNumber<>6)then exit;
+ if ShowTapeBlocks(Image) then
+ begin
+  HasChanged:=True;
+  ShowNewImage(Image.Filename);
+  UpdateImageInfo;
+ end;
+end;
+
 procedure TMainForm.ResizeClick(Sender: TObject);
 const
  Labels: array[0..15] of String=('160 KB','180 KB','320 KB',
@@ -5250,13 +5285,19 @@ begin
  menuResize.OnClick:=@ResizeClick;
  menuResize.Enabled:=False;
  menuDefrag.Parent.Insert(menuDefragSort.MenuIndex+1,menuResize);
+ //The blocks and pulses of a Commodore TAP
+ menuTapeBlocks:=TMenuItem.Create(menuDefrag.Parent);
+ menuTapeBlocks.Caption:=_T('Tape blocks and pulses...');
+ menuTapeBlocks.OnClick:=@TapeBlocksClick;
+ menuTapeBlocks.Enabled:=False;
+ menuDefrag.Parent.Insert(menuResize.MenuIndex+1,menuTapeBlocks);
  //Keep a copy of each image opened, as <name>.bak
  FMakeBackup:=DIMReg.GetRegValB('MakeBackup',True);
  menuBackup:=TMenuItem.Create(menuDefrag.Parent);
  menuBackup.Caption:=_T('Keep a .bak copy when opening');
  menuBackup.Checked:=FMakeBackup;
  menuBackup.OnClick:=@BackupClick;
- menuDefrag.Parent.Insert(menuResize.MenuIndex+1,menuBackup);
+ menuDefrag.Parent.Insert(menuTapeBlocks.MenuIndex+1,menuBackup);
  //And the 'everything' ones in the View menu too
  menuitem:=TMenuItem.Create(ViewMenu);
  menuitem.Caption:='-';
@@ -5520,12 +5561,15 @@ begin
                    +_T('Tape recording')+' VIC-20 PAL (*.tap)|*.tap|'
                    +_T('Tape recording')+' VIC-20 NTSC (*.tap)|*.tap|'
                    +_T('Tape recording')+' C64 PAL (*.tap)|*.tap|'
-                   +_T('Tape recording')+' C64 NTSC (*.tap)|*.tap';
+                   +_T('Tape recording')+' C64 NTSC (*.tap)|*.tap|'
+                   +_T('Tape recording')+' C16, Plus/4 PAL (*.tap)|*.tap|'
+                   +_T('Tape recording')+' C16, Plus/4 NTSC (*.tap)|*.tap|'
+                   +_T('Tape recording')+' C64 Turbo Tape (*.tap)|*.tap';
   case Image.MinorFormatNumber of
    1,4: index:=2;
    2  : index:=3;
    5  : index:=4; //T64
-   6  : index:=5; //TAP
+   6  : index:=TapFilter; //TAP: the one for its machine
   else  index:=1;
   end;
  end;
@@ -5576,13 +5620,13 @@ begin
    if ext='.d81' then target:=2;
    if ext='.t64' then target:=3;
    if ext='.tap' then //Which machine and video system, from the type chosen
-    if SaveImage.FilterIndex in[5..8] then target:=SaveImage.FilterIndex-1
-                                      else target:=4;
+    if SaveImage.FilterIndex in[5..11] then target:=SaveImage.FilterIndex-1
+                                       else target:=4;
    if target<0 then target:=SaveImage.FilterIndex-1;
    //Same type as the open image? Then it is just saved
    case Image.MinorFormatNumber of
     5: index:=3;
-    6: index:=target; //A TAP saved as a TAP is kept as it is
+    6: index:=TapFilter-1; //A TAP for the same machine is kept as it is
    else index:=Image.MinorFormatNumber mod 3;
    end;
    if(Image.MinorFormatNumber=6)and(target<4)then index:=-1;
@@ -5590,7 +5634,9 @@ begin
    begin
     case target of
      3   : ok:=Image.SaveT64(SaveImage.FileName,skipped);
-     4..7: ok:=Image.SaveTAP(SaveImage.FileName,Ord(target<6),Odd(target),skipped);
+     //4,5 VIC-20; 6,7 C64; 8,9 C16/Plus4 (PAL, NTSC); 10 C64 Turbo Tape
+     4..10: ok:=Image.SaveTAP(SaveImage.FileName,TapPlat[target],target in[5,7,9],
+                              skipped,target=10);
     else   ok:=Image.SaveCDRAs(SaveImage.FileName,target,skipped);
     end;
     if not ok then
@@ -5598,7 +5644,7 @@ begin
     else
      if skipped>0 then
       ShowInfo(IntToStr(skipped)+' '+_T('file(s) could not be copied to the new image')
-              +LineEnding+_T('(folders only fit on a 1581; a tape only holds PRG files)'));
+              +LineEnding+_T('(folders only fit on a 1581; a tape only holds PRG and SEQ files)'));
     exit;
    end;
   end;
