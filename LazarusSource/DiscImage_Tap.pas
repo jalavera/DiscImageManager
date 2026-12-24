@@ -319,8 +319,13 @@ var
        end;
      end;
   //The trailer: the short pulses after it (on a C16, after a medium one)
+  //(no more than a trailer has: any more are the next block's leader)
   if(pidx=2)and(p<np)and(Cls(us[p],sref)=1)then inc(p);
-  while(p<np)and(Cls(us[p],sref)=0)do inc(p);
+  t:=0;
+  while(p<np)and(Cls(us[p],sref)=0)and(t<600)do begin inc(p); inc(t); end;
+  //Too many: a trailer as the ROM makes it, and the rest to the next block
+  if t=600 then
+   if pidx=2 then dec(p,600-450) else dec(p,600-$4E);
   X:=NewBlock(tbCBMData,s,p-s);
   if two then X.copies:=2 else X.copies:=1;
   //The best of the two copies, byte by byte
@@ -1395,6 +1400,106 @@ begin
  L[i]:=B;
  TapRebuild(L);
  Result:=True;
+end;
+
+{-------------------------------------------------------------------------------
+Compact the tape: take out blocks that belong to no file (what is left of a
+file deleted block by block, or a header whose data was lost), short bursts
+of noise, and (if asked) everything that is not understood; pauses one after
+the other become one, no longer than maxpause seconds (0: as they are).
+Returns how many blocks were taken out or shortened.
+-------------------------------------------------------------------------------}
+function TDiscImage.TapCompact(orphans,noise,unknown: Boolean;maxpause: Double): Integer;
+var
+ L    : TTapBlockList=nil;
+ i    : Integer;
+ B    : TTapBlock;
+ drop : Boolean;
+ pz   : TTapCardinals=nil;
+ run  : Cardinal;   //Cycles of pause waiting to go in
+ inrun: Integer;    //Blocks in it
+ maxc : Cardinal;
+ function Cycles(const X: TTapBlock): Cardinal;
+ var y: Integer; c: TTapCardinals;
+ begin
+  Result:=0;
+  c:=Copy(FTapCyc,X.p1,X.pn);
+  for y:=0 to Length(c)-1 do inc(Result,c[y]);
+ end;
+ procedure Add(const X: TTapBlock);
+ begin
+  SetLength(L,Length(L)+1);
+  L[Length(L)-1]:=X;
+ end;
+ //The pauses waiting: one pause, as long as they were (up to maxpause)
+ procedure FlushPause;
+ var P: TTapBlock;
+ begin
+  if inrun=0 then exit;
+  if(maxc>0)and(run>maxc)then
+  begin
+   run:=maxc;
+   inc(Result);
+  end;
+  if inrun>1 then inc(Result,inrun-1);
+  SetLength(pz,1);
+  pz[0]:=run;
+  P.kind  :=tbPause;
+  P.data  :=nil;
+  P.good  :=True;
+  P.copies:=0;
+  P.ofs   :=0;
+  P.len   :=0;
+  P.p1    :=0;
+  P.pn    :=1;
+  P.raw   :=TapSerialise(pz);
+  P.fileno:=-1;
+  Add(P);
+  run:=0;
+  inrun:=0;
+ end;
+begin
+ Result:=0;
+ if not CDRIsTap then exit;
+ maxc:=Round(maxpause*TapClockHz);
+ run:=0;
+ inrun:=0;
+ for i:=0 to Length(FTapBlocks)-1 do
+ begin
+  B:=FTapBlocks[i];
+  drop:=False;
+  //Blocks of no file (an end of tape header is kept)
+  if orphans and(B.fileno<0)and(B.kind in[tbCBMData,tbTTData,tbTTHeader])then drop:=True;
+  if orphans and(B.fileno<0)and(B.kind=tbCBMHeader)then
+   if(Length(B.data)=0)or(B.data[0]<>5)then drop:=True;
+  //Short bursts of pulses that are not anything (under a tenth of a second)
+  if noise and(B.kind=tbRaw)and(Cycles(B)<TapClockHz div 10)then drop:=True;
+  //Anything not understood
+  if unknown and(B.kind=tbRaw)then drop:=True;
+  if drop then
+  begin
+   inc(Result);
+   continue;
+  end;
+  if B.kind=tbPause then
+  begin
+   inc(run,Cycles(B));
+   inc(inrun);
+   //A pause that is kept as it is, if nothing changes it
+   if(inrun=1)and((maxc=0)or(run<=maxc))then
+    if(i+1>=Length(FTapBlocks))or(FTapBlocks[i+1].kind<>tbPause)then
+    begin
+     Add(B);
+     run:=0;
+     inrun:=0;
+    end;
+   continue;
+  end;
+  FlushPause;
+  Add(B);
+ end;
+ FlushPause;
+ if Result>0 then TapRebuild(L);
 end;
 
 {-------------------------------------------------------------------------------
