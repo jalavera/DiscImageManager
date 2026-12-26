@@ -79,16 +79,21 @@ begin
    else Result:=_T('Data');
   tbTTHeader : Result:=_T('Turbo Tape: header');
   tbTTData   : Result:=_T('Turbo Tape: data');
+  tbZXHeader :
+   if Length(B.data)>0 then
+    case B.data[0] of
+     0  : Result:=_T('Header: BASIC program');
+     1  : Result:=_T('Header: number array');
+     2  : Result:=_T('Header: character array');
+     3  : Result:=_T('Header: bytes');
+    else Result:=_T('Header');
+    end
+   else Result:=_T('Header');
+  tbZXData   : Result:=_T('Data');
+  tbZXOther  : Result:=_T('Other block (kept as it is)');
+  tbCPCHeader: Result:=_T('Header');
+  tbCPCData  : Result:=_T('Data');
  else Result:='?';
- end;
-end;
-
-function MachineName(p: Byte): String;
-begin
- case p of
-  1: Result:='VIC-20';
-  2: Result:='C16 / Plus/4';
- else Result:='C64';
  end;
 end;
 
@@ -266,6 +271,13 @@ begin
    st:='$'+IntToHex(B.data[1]+B.data[2]*256,4)+'-$'+IntToHex(B.data[3]+B.data[4]*256,4);
   if(B.kind=tbTTHeader)and(Length(B.data)>=5)then
    st:='$'+IntToHex(B.data[1]+B.data[2]*256,4)+'-$'+IntToHex(B.data[3]+B.data[4]*256,4);
+  if(B.kind=tbZXHeader)and(Length(B.data)>=17)and(B.data[0]=3)then
+   st:=IntToStr(B.data[13]+B.data[14]*256)+'-'
+      +IntToStr(B.data[13]+B.data[14]*256+B.data[11]+B.data[12]*256-1);
+  if(B.kind=tbZXHeader)and(Length(B.data)>=17)and(B.data[0]=0)then
+   st:='LINE '+IntToStr(B.data[13]+B.data[14]*256);
+  if(B.kind=tbCPCHeader)and(Length(B.data)>=28)then
+   st:='&'+IntToHex(B.data[21]+B.data[22]*256,4)+' #'+IntToStr(B.data[16]);
   It.SubItems.Add(st);
   //State
   st:='';
@@ -275,7 +287,7 @@ begin
    if B.kind in[tbCBMHeader,tbCBMData]then
     if B.copies=1 then st:=st+', '+_T('one copy')
                   else st:=st+', '+_T('two copies');
-   if(B.fileno<0)and(B.kind in[tbCBMData,tbTTData])then st:=st+', '+_T('no file');
+   if(B.fileno<0)and(B.kind in[tbCBMData,tbTTData,tbZXData,tbCPCData])then st:=st+', '+_T('no file');
   end
   else
    st:=FormatFloat('0.00',total/FImage.TapClockHz)+' s';
@@ -286,9 +298,7 @@ begin
  List.Items.EndUpdate;
  nfiles:=0;
  if Length(FImage.Disc)>0 then nfiles:=Length(FImage.Disc[0].Entries);
- st:=MachineName(FImage.TapPlatform);
- if FImage.TapNTSC then st:=st+' NTSC' else st:=st+' PAL';
- Info.Caption:=st+', '+_T('TAP version')+' '+IntToStr(FImage.TapVersion)
+ Info.Caption:=FImage.TapDescription
               +' - '+FormatFloat('0.0',t)+' s - '
               +IntToStr(FImage.TapBlockCount)+' '+_T('blocks')+', '
               +IntToStr(nfiles)+' '+_T('files');
@@ -376,6 +386,7 @@ var
  hist     : array of Integer;
  hmax     : Integer;
  lines    : array[0..2] of Double;
+ g        : TTapCardinals;
  n        : Integer;
  function Yof(u: Double): Integer;
  begin
@@ -397,12 +408,8 @@ begin
  end;
  //Up to: a bit more than the ROM's long pulse
  //(in cycles of each machine)
- case FImage.TapPlatform of
-  2: begin lines[0]:=424; lines[1]:=848; lines[2]:=1696; end;
-  1: begin lines[0]:=352; lines[1]:=512; lines[2]:=672; end;
- else  begin lines[0]:=384; lines[1]:=528; lines[2]:=688; end;
- end;
- for k:=0 to 2 do lines[k]:=FImage.TapMicroseconds(Round(lines[k]));
+ g:=FImage.TapGuides(Selected);
+ for k:=0 to 2 do lines[k]:=FImage.TapMicroseconds(g[k]);
  ymax:=lines[2]*1.6;
  //The ROM's three lengths
  C.Pen.Color:=$E0E0E0;
@@ -537,6 +544,7 @@ end;
 //The pulses of a block, as a TAP of its own
 procedure TTapeForm.ExtractTapClick(Sender: TObject);
 var
+ ext: String;
  i  : Integer;
  D  : TSaveDialog;
  buf: TDIByteArray;
@@ -547,9 +555,10 @@ begin
  D:=TSaveDialog.Create(Self);
  try
   D.Title:=_T('Extract the pulses (TAP)...');
-  D.Filter:=_T('Tape recording')+' (*.tap)|*.tap';
-  D.DefaultExt:='tap';
-  D.FileName:='block'+IntToStr(i+1)+'.tap';
+  ext:=FImage.TapFragmentExt;
+  D.Filter:=_T('Tape recording')+' (*.'+ext+')|*.'+ext;
+  D.DefaultExt:=ext;
+  D.FileName:='block'+IntToStr(i+1)+'.'+ext;
   D.Options:=D.Options+[ofOverwritePrompt];
   if D.Execute then SaveBytes(D.FileName,buf);
  finally
@@ -563,6 +572,7 @@ var
  O  : TOpenDialog;
  b  : TDIByteArray;
  r  : TModalResult;
+ hs : String;
  kind: Byte;
 begin
  i:=Selected;
@@ -582,9 +592,15 @@ begin
   MessageDlg(_T('A block can hold 64 KB at most.'),mtError,[mbOK],0);
   exit;
  end;
- //As a header (192 bytes) or as data
+ //As a header or as data
+ case FImage.TapFragmentExt of
+  'tzx': hs:='17';
+  'cdt': hs:='64';
+ else if FImage.TapDescription.StartsWith('Spectrum') then hs:='17' else hs:='192';
+ end;
  r:=QuestionDlg(_T('Insert a block of data...'),
-                _T('The block is recorded as the ROM does, before the one chosen. Is it a header (192 bytes) or data?'),
+                StringReplace(_T('The block is recorded as the ROM does, before the one chosen. Is it a header (192 bytes) or data?'),
+                              '192',hs,[]),
                 mtConfirmation,[mrYes,_T('Header'),mrNo,_T('Data'),mrCancel,_T('Cancel')],0);
  case r of
   mrYes: kind:=tbCBMHeader;
@@ -610,7 +626,9 @@ begin
  O:=TOpenDialog.Create(Self);
  try
   O.Title:=_T('Insert pulses from a TAP...');
-  O.Filter:=_T('Tape recording')+' (*.tap)|*.tap;*.TAP';
+  O.Filter:=_T('Tape recording')+' (*.'+FImage.TapFragmentExt+')|*.'+FImage.TapFragmentExt
+           +';*.'+UpperCase(FImage.TapFragmentExt);
+  if FImage.TapFragmentExt<>'tap' then O.Filter:=O.Filter+'|TAP, TZX, CDT|*.tap;*.tzx;*.cdt;*.TAP;*.TZX;*.CDT';
   if not O.Execute then exit;
   b:=LoadBytes(O.FileName);
  finally

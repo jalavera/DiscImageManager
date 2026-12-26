@@ -76,9 +76,28 @@ type
  end;
  TTapBlockList = array of TTapBlock;
  TTapCardinals = array of Cardinal;
+ //CP/M discs (Spectrum +3, Amstrad CPC and PCW): the layout
+ TCPMGeometry = record
+  kind,cyls,heads,spt,secsize,firstid,sided,restrk,bls,dirblk,dirents,dsm,exm: Integer;
+  wide: Boolean;
+ end;
+ //Spectrum/CPC tapes: a TZX block
+ TZXBlk = record
+  id      : Byte;
+  raw     : TDIByteArray; //The whole block, as in a TZX
+  data    : TDIByteArray; //The bytes recorded (flag, sync, checksums and all)
+  body    : TDIByteArray; //What they hold, once decoded
+  pause,pilot,sync1,sync2,bit0,bit1,pilotn,lastbits: Integer;
+  kind    : Byte;
+  good    : Boolean;
+  fileno  : Integer;
+  name    : String;
+ end;
+ TZXBlkList = array of TZXBlk;
 const
  //Kinds of TAP block
  tbRaw=0; tbPause=1; tbCBMHeader=2; tbCBMData=3; tbTTHeader=4; tbTTData=5;
+ tbZXHeader=6; tbZXData=7; tbZXOther=8; tbCPCHeader=9; tbCPCData=10;
 type
 //Type of file header for DSK
  TDSKHeaderType = (diNone,diSOFT968,diPLUS3DOS,diOther);
@@ -544,6 +563,12 @@ type
   FProgress     : TProgressProc;//Used for feedback
   SparkFile     : TSpark;       //For reading in Spark archives
   FDSKImage     : TDSKImage;    //For reading in Sinclair/Amstrad DSK files
+  FCPM          : TCPMGeometry; //  and the CP/M layout of the disc
+  FZX           : TZXBlkList;   //Spectrum/CPC tapes: blocks
+  FZXNames      : array of String;
+  FZXDatas      : TDIByteArrayList;
+  FZXTypes      : TDIByteArray;
+  FZXP1,FZXP2   : TTapCardinals;
   ISOVolDes     : array of TISOVolDes;//ISO Volume Descriptors
   FBitmapIndex  : array of TFragmentArray;//Pre-built ADFS new-map lookup index
   FBitmapIndexValid: Boolean;              //True once FBitmapIndex is populated
@@ -883,10 +908,41 @@ type
   function ID_Sinclair: Boolean;
   function ReadSinclairDisc: Boolean;
   function ConvertDSKAttributes(ReadOnly,Hidden,Archive,Deleted:Boolean):String;
-  function GetDSKOffset(Cluster: Word;Side: Byte;First:Boolean=True): Cardinal;
-  function GetDSKTrackSector(Cluster: Word;Side:Byte;First:Boolean=True): Word;
-  function CheckForDSKBoot(Ptr: Cardinal): Boolean;
-  function GetDSKHeaderType(Ptr: Cardinal;out len: Cardinal): TDSKHeaderType;
+  procedure DSKParse;
+  function DSKSector(cyl,head,id: Integer): Int64;
+  function CPMSec(n: Integer): Int64;
+  function CPMBlockByte(blk,b: Integer): Int64;
+  function CPMGuess: Boolean;
+  function CPMEntryOfs(e: Integer): Int64;
+  function CPMHeader(const b: TDIByteArray;out len: Cardinal): TDSKHeaderType;
+  function CPMSplitName(fn: String;var user: Byte;var nm,ex: String): Boolean;
+  function CPMEntryIs(ofs: Int64;const E1: TDirEntry): Boolean;
+  //Spectrum and CPC tapes
+  function ZXIsTape: Boolean;
+  function ID_ZXTape: Boolean;
+  procedure ZXParse;
+  procedure ZXDecode;
+  function ZXReadTape: Boolean;
+  function ZXNameUsed(const name: String;upto: Integer): Boolean;
+  function ZXStdBlock(const d: TDIByteArray;pause: Integer): TZXBlk;
+  function ZXCPCRecord(sync: Byte;const payload: TDIByteArray;pause: Integer): TZXBlk;
+  function ZXFileBlocks(const name: String;const data: TDIByteArray;typ: Byte;p1,p2: Cardinal): TZXBlkList;
+  procedure ZXRebuild(const blocks: TZXBlkList);
+  procedure ZXStore(const names: array of String;const datas: TDIByteArrayList;const types: TDIByteArray;const p1s,p2s: array of Cardinal);
+  procedure ZXLists(var names: TStringArray;var datas: TDIByteArrayList;var types: TDIByteArray;var p1s,p2s: TTapCardinals);
+  function ZXEntry(filename: String): Integer;
+  function ZXWriteFile(file_details: TDirEntry;var buffer: TDIByteArray): Integer;
+  function ZXRenameFile(oldfilename: String;var newfilename: String): Integer;
+  function ZXDeleteFile(filename: String): Boolean;
+  function ZXExtractFile(filename: String;var buffer: TDIByteArray): Boolean;
+  function ZXNewTape(kind: Byte): Boolean;
+  function ZXPulses(i: Integer): TTapCardinals;
+  function ZXBlockAsTap(i: Integer): TDIByteArray;
+  function ZXDeleteBlock(i: Integer): Boolean;
+  function ZXMoveBlock(i,dir: Integer): Boolean;
+  function ZXInsertData(i: Integer;const data: TDIByteArray;header: Boolean): Boolean;
+  function ZXInsertTape(i: Integer;const tape: TDIByteArray): Boolean;
+  function ZXCompact(orphans,unknown: Boolean;maxpause: Double): Integer;
   function FormatSpectrum(minor: Byte): Boolean;
   function WriteSpectrumFile(file_details: TDirEntry;
                                              var buffer: TDIByteArray): Integer;
@@ -1065,7 +1121,7 @@ type
    FFormatString: array[0..$C] of String = ('DFS',
                                             'Acorn ADFS',
                                             'Commodore',
-                                            'Spectrum +3',
+                                            'Spectrum/Amstrad',
                                             'Commodore Amiga',
                                             'Acorn CFS',
                                             'MMFS',
@@ -1217,6 +1273,13 @@ type
   function TapInsertData(i: Integer;const data: TDIByteArray;kind: Byte): Boolean;
   function TapInsertTap(i: Integer;const tapfile: TDIByteArray): Boolean;
   function TapCompact(orphans,noise,unknown: Boolean;maxpause: Double): Integer;
+  function TapDescription: String;
+  function TapGuides(i: Integer): TTapCardinals;
+  function TapFragmentExt: String;
+  function SaveSinclairAs(filename: String;target: Byte;var skipped: Integer): Boolean;
+  function SinclairKind: Integer;
+  function MakePlus3Header(typ: Byte;len,p1,p2: Cardinal): TDIByteArray;
+  function MakeAmsdosHeader(const name: String;typ: Byte;load,exec,len: Cardinal): TDIByteArray;
   function TapMicroseconds(cyc: Cardinal): Double;
   function CDRLoadAddress(filename: String): Integer;
   function CDRSetLoadAddress(filename: String;addr: Integer;var basic: Boolean): Integer;
@@ -1359,6 +1422,7 @@ sub units. This is so each filing system can have it's own methods.}
 {$INCLUDE 'DiscImage_DFS.pas'}      //Module for Acorn/Watford DFS
 {$INCLUDE 'DiscImage_C64.pas'}
 {$INCLUDE 'DiscImage_Tap.pas'}      //Commodore TAP (raw tape) files      //Module for Commodore 1541/1571/1581
+{$INCLUDE 'DiscImage_ZXTape.pas'}   //Spectrum and Amstrad CPC tapes
 {$INCLUDE 'DiscImage_Spectrum.pas'} //Module for Spectrum +3/Amstrad DSK
 {$INCLUDE 'DiscImage_Amiga.pas'}    //Module for Commodore AmigaDOS
 {$INCLUDE 'DiscImage_CFS.pas'}      //Module for Acorn Cassette Filing System (UEF)

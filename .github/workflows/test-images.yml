@@ -48,6 +48,12 @@ jobs:
         run: |
           fpc -FuLazarusSource -FEbuild tests/taptest.lpr
           ./build/taptest build/tap
+      - name: Spectrum and Amstrad discs and tapes (discs checked with cpmtools)
+        run: |
+          sudo apt-get install -y -q --no-install-recommends cpmtools
+          fpc -FuLazarusSource -FEbuild tests/zxtest.lpr
+          ./build/zxtest build/zx
+          bash tests/zxcheck.sh build/zx
 
   # The same tests with a 32 bit Windows build, as the 32 bit code paths differ
   test-win32:
@@ -79,6 +85,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
           & $env:FPC -gl -FuLazarusSource -FEbuild tests/taptest.lpr
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+          & $env:FPC -gl -FuLazarusSource -FEbuild tests/zxtest.lpr
+          if ($LASTEXITCODE -ne 0) { throw 'build failed' }
       - name: Open the test images
         shell: bash
         run: |
@@ -96,4 +104,5 @@ jobs:
             grep -v 'progress:' "build/$name.log" | head -400
           done
           ./build/taptest.exe build/tap || status=1
+          ./build/zxtest.exe build/zx || status=1
           exit $status

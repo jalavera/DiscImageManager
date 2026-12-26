@@ -76,6 +76,7 @@ end;
 
 function TDiscImage.TapClockHz: Integer;
 begin
+ if ZXIsTape then begin Result:=3500000; exit; end; //TZX T-states
  case TapPlatform of
   1: if TapNTSC then Result:=1022727 else Result:=1108405;
   2: if TapNTSC then Result:=894886  else Result:=886724;
@@ -1203,17 +1204,88 @@ The blocks, for the tape window
 -------------------------------------------------------------------------------}
 function TDiscImage.TapBlockCount: Integer;
 begin
- if CDRIsTap then Result:=Length(FTapBlocks) else Result:=0;
+ if CDRIsTap then Result:=Length(FTapBlocks)
+ else if ZXIsTape then Result:=Length(FZX)
+ else Result:=0;
 end;
 
 function TDiscImage.TapBlock(i: Integer): TTapBlock;
 begin
+ if ZXIsTape then
+ begin
+  Result.kind  :=FZX[i].kind;
+  if Length(FZX[i].body)>0 then Result.data:=FZX[i].body else Result.data:=FZX[i].data;
+  Result.good  :=FZX[i].good;
+  Result.copies:=0;
+  Result.ofs   :=0;
+  Result.len   :=Length(FZX[i].raw);
+  Result.p1    :=0;
+  Result.pn    :=Length(ZXPulses(i));
+  Result.raw   :=nil;
+  Result.fileno:=FZX[i].fileno;
+  exit;
+ end;
  Result:=FTapBlocks[i];
+end;
+
+{-------------------------------------------------------------------------------
+For the tape window: what the tape is, the three lengths to mark on the graph
+(cycles), and the extension of a block taken out on its own
+-------------------------------------------------------------------------------}
+function TDiscImage.TapDescription: String;
+begin
+ if ZXIsTape then
+ begin
+  case GetMinorFormatNumber of
+   2: Result:='Spectrum TAP';
+   3: Result:='Spectrum TZX';
+   4: Result:='Amstrad CPC CDT';
+  end;
+  exit;
+ end;
+ case TapPlatform of
+  1: Result:='VIC-20';
+  2: Result:='C16 / Plus/4';
+ else Result:='C64';
+ end;
+ if TapNTSC then Result:=Result+' NTSC' else Result:=Result+' PAL';
+ Result:=Result+', TAP v'+IntToStr(TapVersion);
+end;
+
+function TDiscImage.TapGuides(i: Integer): TTapCardinals;
+begin
+ Result:=nil;
+ SetLength(Result,3);
+ if ZXIsTape then
+ begin
+  Result[0]:=855; Result[1]:=1710; Result[2]:=2168; //The Spectrum ROM's
+  if(i>=0)and(i<Length(FZX))and(FZX[i].bit0>0)then
+  begin
+   Result[0]:=FZX[i].bit0;
+   Result[1]:=FZX[i].bit1;
+   if FZX[i].pilot>0 then Result[2]:=FZX[i].pilot else Result[2]:=FZX[i].bit1;
+  end;
+  exit;
+ end;
+ Result[0]:=TapCBM[TapPlatform,0];
+ Result[1]:=TapCBM[TapPlatform,1];
+ Result[2]:=TapCBM[TapPlatform,2];
+end;
+
+function TDiscImage.TapFragmentExt: String;
+begin
+ Result:='tap';
+ if ZXIsTape then
+  case GetMinorFormatNumber of
+   3: Result:='tzx';
+   4: Result:='cdt';
+  end;
 end;
 
 function TDiscImage.TapBlockPulses(i: Integer): TTapCardinals;
 begin
  Result:=nil;
+ if ZXIsTape then begin Result:=ZXPulses(i); exit; end;
  if(i<0)or(i>=Length(FTapBlocks))then exit;
  Result:=Copy(FTapCyc,FTapBlocks[i].p1,FTapBlocks[i].pn);
 end;
@@ -1223,6 +1295,11 @@ var
  x: Cardinal;
 begin
  Result:=nil;
+ if ZXIsTape then
+ begin
+  if(i>=0)and(i<Length(FZX))then Result:=Copy(FZX[i].raw);
+  exit;
+ end;
  if(i<0)or(i>=Length(FTapBlocks))then exit;
  SetLength(Result,FTapBlocks[i].len);
  for x:=0 to FTapBlocks[i].len-1 do Result[x]:=ReadByte(FTapBlocks[i].ofs+x);
@@ -1235,6 +1312,7 @@ var
  x  : Integer;
 begin
  Result:=nil;
+ if ZXIsTape then begin Result:=ZXBlockAsTap(i); exit; end;
  raw:=TapBlockRaw(i);
  SetLength(Result,$14+Length(raw));
  for x:=0 to $13 do Result[x]:=ReadByte(x);
@@ -1251,6 +1329,14 @@ var
  y : Integer;
 begin
  Result:='';
+ if ZXIsTape then
+ begin
+  if(i<0)or(i>=Length(FZX))then exit;
+  if(FZX[i].fileno>=0)and(FZX[i].fileno<Length(FDisc[0].Entries))then
+   Result:=FDisc[0].Entries[FZX[i].fileno].Filename
+  else Result:=FZX[i].name;
+  exit;
+ end;
  if(i<0)or(i>=Length(FTapBlocks))then exit;
  if FTapBlocks[i].fileno>=0 then
   Result:=PetToStr(FTapNames[FTapBlocks[i].fileno])
@@ -1271,6 +1357,7 @@ var
  j: Integer;
 begin
  Result:=False;
+ if ZXIsTape then begin Result:=ZXDeleteBlock(i); exit; end;
  if(i<0)or(i>=Length(FTapBlocks))then exit;
  L:=Copy(FTapBlocks);
  for j:=i to Length(L)-2 do L[j]:=L[j+1];
@@ -1285,6 +1372,7 @@ var
  T: TTapBlock;
 begin
  Result:=False;
+ if ZXIsTape then begin Result:=ZXMoveBlock(i,dir); exit; end;
  if(i<0)or(i>=Length(FTapBlocks))or(i+dir<0)or(i+dir>=Length(FTapBlocks))then exit;
  L:=Copy(FTapBlocks);
  T:=L[i];
@@ -1306,6 +1394,7 @@ var
  j : Integer;
 begin
  Result:=False;
+ if ZXIsTape then begin Result:=ZXInsertData(i,data,kind=tbCBMHeader); exit; end;
  if(i<0)or(i>Length(FTapBlocks))or(Length(data)=0)then exit;
  d:=Copy(data);
  if kind=tbCBMHeader then
@@ -1361,6 +1450,7 @@ var
  end;
 begin
  Result:=False;
+ if ZXIsTape then begin Result:=ZXInsertTape(i,tapfile); exit; end;
  if(i<0)or(i>Length(FTapBlocks))or(Length(tapfile)<=$14)then exit;
  sig:='';
  for j:=0 to 11 do sig:=sig+Chr(tapfile[j]);
@@ -1460,6 +1550,7 @@ var
  end;
 begin
  Result:=0;
+ if ZXIsTape then begin Result:=ZXCompact(orphans,unknown,maxpause); exit; end;
  if not CDRIsTap then exit;
  maxc:=Round(maxpause*TapClockHz);
  run:=0;

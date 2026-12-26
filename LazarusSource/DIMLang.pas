@@ -32,7 +32,7 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..542,0..1] of String = (
+ Pairs: array[0..547,0..1] of String = (
   ('Compact...','Compacta...'),
   ('Compact the tape','Compacta la cinta'),
   ('Take out blocks that belong to no file','Treu els blocs que no són de cap arxiu'),
@@ -52,6 +52,11 @@ const
   ('End of tape','Fi de cinta'),
   ('Header','Capçalera'),
   ('Data (SEQ file)','Dades (arxiu SEQ)'),
+  ('Header: number array','Capçalera: matriu numèrica'),
+  ('Header: character array','Capçalera: matriu de caràcters'),
+  ('Header: bytes','Capçalera: bytes'),
+  ('Other block (kept as it is)','Un altre bloc (es conserva tal com és)'),
+  ('block','bloc'),
   ('Data','Dades'),
   ('Turbo Tape: header','Turbo Tape: capçalera'),
   ('Turbo Tape: data','Turbo Tape: dades'),

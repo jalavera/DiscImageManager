@@ -100,7 +100,14 @@ type
                                            'F+ (1.6M, New Map, Big Directory)',
                                            'Hard Disc');
    C64Formats: array[0..2] of String=     ('1541','1571','1581');
-   SpectrumFormats: array[0..1] of String=('DSK','Extended DSK');
+   SpectrumFormats: array[0..7] of String=('Amstrad CPC Data',
+                                           'Amstrad CPC System',
+                                           'Spectrum +3',
+                                           'Amstrad PCW 720K',
+                                           'Amstrad PCW 180K',
+                                           'Spectrum TAP',
+                                           'Spectrum TZX',
+                                           'Amstrad CPC CDT');
    AmigaFormats: array[0..2] of String=   ('AmigaDOS DD',
                                            'AmigaDOS HD',
                                            'AmigaDOS Hard Disc');
@@ -185,6 +192,7 @@ begin
  OKButton.Enabled:=(SystemOptions[0].Ticked) //DFS
                OR(SystemOptions[1].Ticked) //ADFS
                OR(SystemOptions[2].Ticked) //C64
+               OR(SystemOptions[3].Ticked) //Spectrum/Amstrad
                OR(SystemOptions[4].Ticked) //Amiga
                OR(SystemOptions[5].Ticked) //CFS
                OR(SystemOptions[6].Ticked) //Spark
@@ -233,7 +241,7 @@ begin
  DFSTOptions[MainForm.DIMReg.GetRegValI(  'DefaultDFSTOptions',0)].Ticked  :=True;
  ADFSOptions[MainForm.DIMReg.GetRegValI(  'DefaultADFSOptions',0)].Ticked  :=True;
  C64Options[MainForm.DIMReg.GetRegValI(   'DefaultC64Options',0)].Ticked   :=True;
- SpecOptions[MainForm.DIMReg.GetRegValI(  'DefaultSpecOptions',0)].Ticked  :=True;
+ SpecOptions[MainForm.DIMReg.GetRegValI(  'DefaultSpecOptions',0)mod Length(SpecOptions)].Ticked:=True;
  AmigaOptions[MainForm.DIMReg.GetRegValI( 'DefaultAmigaOptions',0)].Ticked :=True;
  AFSOptions[MainForm.DIMReg.GetRegValI(   'DefaultAFSOptions',0)].Ticked   :=True;
  DOSOptions[MainForm.DIMReg.GetRegValI(   'DefaultDOSOptions',0)].Ticked   :=True;
