@@ -1,40 +1,121 @@
-# Disc Image Manager
-Disc Image Manager is an application used to load a retro disc image, read the catalogue and output any required files. In addition, it will also add files to the image, delete, and rename files and directories. So far, the following formats are supported:<br>
-• Acorn DFS (Acorn and Watford formats) - Read and Write<br>
-• Acorn ADFS, floppy formats S, M, L, D, E, E+, F, F+ and Hard Discs - Read and Write<br>
-• Acorn Cassette Filing System (CFS) - Read and Write<br>
-• Acorn ROM Filing System (RFS) - Read and Write<br>
-• !SparkFS - Read and Write (ZIP Format)<br>
-• !PackDir - Read only<br>
-• Acorn File Server Level 2 and 3, including ADFS Hybrids - Read and Write<br>
-• DOS Plus (BBC Master 512) - Read and Write.<br>
-• MS-DOS FAT12, FAT16 and FAT32 - Read and Write, including Long FileName support<br>
-• Commodore 1541 (not 40 track) - Read and Write<br>
-• Commodore 1571 - Read and Write<br>
-• Commodore 1581 - Read and Write<br>
-• Commodore AmigaDOS floppy and hard discs - OFS and FFS: Read and Write (not fully tested with FFS). No Directory cache or international character support as yet, and no support for rigid disk stuctures.<br>
-• Sinclair Spectrum +3 and Amstrad images - Read only<br>
-• ISO 9660 and Joilet - Read only<br>
-Currently working on:<br>
-• SJ Research MDFS<br>
-• Multiple images open simultaenously<br>
-<br>
-## Instructions
-<a href="https://github.com/geraldholdsworth/DiscImageManager/blob/main/Documentation/Disc%20Image%20Manager%20User%20Guide.pdf">Full instructions, in PDF format</a>, are provided within the documentation folder.
-<br>
-For images in HFE format, I recommend you use <a href="https://sourceforge.net/projects/hxcfloppyemu/">HxC Floppy Emulator</a> to export the file in a format that Disc Image Manager understands.<br>
-## Note for ARM macOS users
-For some reason, despite my best attempts, running the ARM version of Disc Image Manager on an ARM Mac results in <i>"Disc Image Manager" is damaged and can't be opened. You should eject the disc image</i>. To get around this, Extract the application from the DMG, then go to Terminal and enter:<br>
-<B>cd path/to/application</B><br>
-<B>xattr -cr "Disc Image Manager.app"</B><br>
-## Other Projects
-Another project that may interest users of Disc Image Manager is a test tool I wrote for UEF files - <a href="https://github.com/geraldholdsworth/UEFReader">UEF Reader</a>. The results of this project paved the way for UEF files to be read by Disc Image Manager.<br>
-## Compiling
-Project was written in <a href="https://www.lazarus-ide.org">Lazarus</a>. Binaries are available for macOS 32 bit, 64 bit &amp; ARM, Windows 32 &amp; 64 bit, and Linux 32 bit, 64 bit, ARM 64 bit &amp; ARM 32 bit. Full source is available if you wish to compile for other systems.<br>
-## Discussion
-You might like to also check out the thread on <a href="https://stardot.org.uk/forums/viewtopic.php?f=12&t=21252">Stardot</a> concerning this project. I have also put this onto the <a href="http://eab.abime.net/index.php">English Amiga Board</a>.<br>
-<br>
-If you want, you can support this project, and others, by buying me a coffee (or a tea/beer/rum/etc.): https://ko-fi.com/geraldholdsworth<br>
+# Disc Image Manager (fork de JIMSOFT)
 
-## DIM2: Virtual Image Manager
-See <a href="https://github.com/geraldholdsworth/VirtualImageManager">here</a> for version 2 of Disc Image Manager - known as Virtual Image Manager.
+Aquest és un fork de [Disc Image Manager](https://github.com/geraldholdsworth/DiscImageManager), de Gerald Holdsworth. Disc Image Manager obre imatges de discs d'ordinadors antics, en llegeix el catàleg i permet extreure'n arxius. També hi pot afegir, esborrar i reanomenar arxius i directoris.
+
+En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb disquets i discs durs de PC (Amstrad PC1512, 86Box, HxC) i amb imatges i cintes de Commodore (VIC-20, C64, C16/Plus4). Els canvis s'han fet amb l'ajuda de Claude (Anthropic). Com que el projecte original no accepta canvis fets amb IA, es mantenen només en aquest fork.
+
+- **Versió:** 1.6.*número de compilació* (per exemple, 1.6.74), per distingir-la de l'original. La finestra "Quant a" conserva el crèdit de l'autor original i hi afegeix "JIMSOFT i Claude".
+- **Descàrregues:** a l'apartat [Releases](../../releases). Cada versió s'anomena `build-N`.
+
+## Canvis propis d'aquest fork
+
+### General
+- **Interfície en català i en anglès**, amb un menú per triar l'idioma.
+- **Compilació automàtica** amb GitHub Actions per a Windows 64 bits, Windows 32 bits, macOS Intel i macOS Apple Silicon. Cada compilació de `main` publica una release.
+- **Proves automàtiques** (flux de treball "Test images"): imatges FAT, Commodore (també carregades amb l'emulador VICE), contenidors de disquet i cintes. Es fan a Linux i a Windows 32 bits.
+- **Desa com a:** l'extensió que es proposa al nom segueix el tipus d'imatge triat.
+- **Arrossegar arxius** de la llista cap al Finder o l'Explorador.
+- **Confirmació** abans de sobreescriure un arxiu que ja hi és.
+- **Còpia de seguretat (.bak)** de la imatge en obrir-la (opcional).
+
+### MS-DOS (FAT12, FAT16, FAT32)
+- Totes les imatges DOS s'obren i es desen com a **.img** (en brut). Ja no es fan servir les extensions .fat12 i .fat16.
+- **Imatges de disc dur amb particions (MBR)**, com les de 86Box: es pot triar amb quina partició DOS es treballa.
+- **Desfragmentació**, que es pot fer ordenant els arxius de diverses maneres, i **ordenació** dels arxius als directoris.
+- **Redimensionar o canviar la FAT** de 160 KB a 1024 MB, tant per fer créixer com per reduir. Els disquets d'arrencada continuen arrencant: IO.SYS i MSDOS.SYS (o IBMBIO.COM i IBMDOS.COM) queden els primers i contigus, com necessita MS-DOS 3.20. S'ha comprovat amb MS-DOS 3.20 (Amstrad PC1512), 4.0 i 5.0.
+- **Canviar atributs i dates** (de modificació i de creació), també de tot el que hi ha dins de les carpetes triades. Els fitxers de sistema, en vermell, no es toquen.
+- **Treure les metadades de macOS** que hi deixa el Finder (`.DS_Store`, `._*`, `.fseventsd`…).
+- **Correccions:**
+  - la segona còpia de la FAT s'escrivia a zero en FAT16 i FAT32, i el DOS hi trobava errors després de desfragmentar;
+  - l'entrada `..` dels directoris rebia el clúster d'inici en un lloc equivocat;
+  - l'etiqueta de volum;
+  - s'accepten FAT on la segona entrada no està posada (com fan alguns FORMAT).
+
+### Imatges de disquet: ImageDisk, Teledisk i CFI
+- **ImageDisk (.imd):** lectura i escriptura.
+- **Teledisk (.td0):** lectura, també amb compressió avançada. No se'n pot desar: el format d'escriptura no està documentat.
+- **CFI (FDCOPY):** lectura i escriptura.
+- Comprovat amb libdsk i amb centenars de .td0 reals, entre els quals hi ha:
+  - **discs amb protecció anticòpia**: els sectors estranys es guarden a part i es conserven en desar com a .imd;
+  - **discs malmesos o incomplets**: se n'aprofita la part que es pot llegir, i DIM avisa;
+  - **jocs que arrenquen sols**, sense sistema de fitxers.
+- **Finestra per a discs sense sistema de fitxers reconegut.** Mostra les pistes i els sectors, amb les marques d'esborrat, d'error de dades i de no llegit, i el contingut de cada sector en hexadecimal. Permet desar el disc com a .img, .imd o .cfi. També funciona amb imatges .img de les mides habituals de disquet.
+- **Reconstrucció del sector d'arrencada.** Si un disquet té la FAT i el directori sencers però el sector d'arrencada està malmès o substituït (per un carregador propi, una protecció o un virus), DIM pot posar-hi un sector d'arrencada nou a partir del byte de mitjà de la FAT, i el disc torna a mostrar els arxius. Si s'arrenca amb aquest disc, diu "Disc sense sistema".
+
+### Commodore: discs (.d64, .d71, .d81)
+- **Escriptura segura:** afegir, reemplaçar, esborrar, reanomenar i extreure arxius. El BAM i el directori es mantenen correctes, i les imatges continuen funcionant amb VICE (XVIC, X64…) i altres emuladors.
+- **Carpetes a les imatges .d81**, com a particions del 1581.
+- **Desar com a** .d64, .d71, .d81, .t64 o .prg solts.
+- **Memòria dels .prg:** a la columna d'atributs es veu per a quina màquina és cada programa:
+
+  | Etiqueta | Màquina | Adreça de càrrega |
+  |---|---|---|
+  | V0 | VIC-20 sense ampliar, C16, Plus/4 | $1001 |
+  | V3 | VIC-20 +3K | $0401 |
+  | V8 | VIC-20 +8K o més | $1201 |
+  | 64 | C64 | $0801 |
+  | 128 | C128 | $1C01 |
+  | $ | qualsevol altra | |
+
+  Passant el ratolí per sobre de l'etiqueta se'n veu la llegenda. Es pot canviar: en els programes BASIC, les línies es tornen a enllaçar. Si el programa és codi màquina o BASIC amb SYS, DIM avisa.
+
+### Commodore: cintes (.t64 i .tap)
+- **.t64:** obrir, afegir, reemplaçar, esborrar, reanomenar i desar.
+- **.tap (enregistraments de cinta):** gestió completa.
+  - Arxius **PRG i SEQ**: afegir, reemplaçar, reanomenar, esborrar i extreure.
+  - Màquines: **C64, VIC-20 i C16/Plus4**, en PAL i NTSC. **Turbo Tape 64**: lectura i escriptura.
+  - Cintes noves, i conversió de .tap a .d64/.t64 i al revés, arxius SEQ inclosos.
+  - Els arxius que no es canvien conserven exactament els polsos originals. Tot el que DIM no entén (altres carregadors, soroll, pauses) es conserva tal com és.
+  - Llegeix cintes amb la velocitat irregular i soroll. Si la primera còpia d'un bloc està malmesa, en fa servir la segona.
+  - Les cintes que fa DIM s'han comprovat amb VICE i les ROM reals, sense acceleració de càrrega, al C64, al VIC-20 i al Plus/4, en PAL i NTSC.
+- **Eines → Blocs i polsos de la cinta:**
+  - llista de blocs: capçalera, dades, dades SEQ, Turbo Tape, pausa o desconegut, amb la posició en segons i l'estat (correcte o amb errors, una o dues còpies, sense arxiu);
+  - **gràfica dels polsos**, amb zoom, les tres llargades de la ROM i un histograma;
+  - extreure les dades d'un bloc (.bin) o els seus polsos (.tap), inserir un bloc de dades o de capçalera o els polsos d'un altre .tap, i esborrar o moure blocs;
+  - **Compacta:** treu els blocs que no són de cap arxiu i el soroll, ajunta les pauses seguides i les escurça. Si es vol, també treu tot el que no s'entén.
+
+## Formats (del programa original)
+- Acorn DFS (formats Acorn i Watford): lectura i escriptura
+- Acorn ADFS, disquets S, M, L, D, E, E+, F, F+ i discs durs: lectura i escriptura
+- Acorn Cassette Filing System (CFS): lectura i escriptura
+- Acorn ROM Filing System (RFS): lectura i escriptura
+- !SparkFS (format ZIP): lectura i escriptura
+- !PackDir: només lectura
+- Acorn File Server nivells 2 i 3, incloses les híbrides amb ADFS: lectura i escriptura
+- DOS Plus (BBC Master 512): lectura i escriptura
+- MS-DOS FAT12, FAT16 i FAT32, amb noms llargs: lectura i escriptura
+- Commodore 1541 (no de 40 pistes), 1571 i 1581: lectura i escriptura
+- Commodore AmigaDOS, disquets i discs durs, OFS i FFS: lectura i escriptura (FFS no està provat del tot). Encara no hi ha memòria cau de directoris ni caràcters internacionals, ni s'admeten estructures de disc rígid (RDB).
+- Sinclair Spectrum +3 i Amstrad: només lectura
+- ISO 9660 i Joliet: només lectura
+
+## Instruccions
+Al directori Documentation hi ha [les instruccions completes de l'original](Documentation/Disc%20Image%20Manager%20User%20Guide.pdf), en PDF i en anglès. No inclouen els canvis d'aquest fork, que són els que es descriuen més amunt.
+
+Per a les imatges HFE, es recomana fer servir [HxC Floppy Emulator](https://sourceforge.net/projects/hxcfloppyemu/) per exportar-les a un format que Disc Image Manager entengui.
+
+## Nota per a macOS
+Si macOS diu que *"Disc Image Manager" està malmès i no es pot obrir*, extraieu l'aplicació del DMG o del ZIP i, al Terminal, escriviu:
+
+```
+cd camí/a/l/aplicació
+xattr -cr "Disc Image Manager.app"
+```
+
+## Compilar
+El programa està escrit amb [Lazarus](https://www.lazarus-ide.org) (Free Pascal). Per compilar-lo:
+
+```
+cd LazarusSource
+lazbuild DiscImageManager.lpi
+```
+
+Els fluxos de treball de `.github/workflows` mostren com es compila cada versió (`build.yml`) i com es fan les proves (`test-images.yml`).
+
+## Crèdits
+- **Disc Image Manager:** Gerald Holdsworth. [Fil del projecte a Stardot](https://stardot.org.uk/forums/viewtopic.php?f=12&t=21252), [English Amiga Board](http://eab.abime.net/index.php). Si voleu donar-li suport: https://ko-fi.com/geraldholdsworth
+- **Canvis d'aquest fork:** JIMSOFT i Claude (Anthropic).
+- La versió 2 de l'original es diu [Virtual Image Manager](https://github.com/geraldholdsworth/VirtualImageManager). L'autor també té [UEF Reader](https://github.com/geraldholdsworth/UEFReader), una eina de proves per a fitxers UEF.
+
+## Llicència
+La mateixa que el projecte original: vegeu [LICENSE](LICENSE).
