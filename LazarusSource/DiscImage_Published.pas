@@ -279,6 +279,7 @@ begin
   if not ID_RFS      then //Acorn RFS
   if not ID_Spark    then //Spark archive
   if not ID_ISO      then //ISO Image
+  if not ID_ZXTape   then //Spectrum/CPC tape (TAP, TZX, CDT)
   if not ID_DFS      then //Acorn DFS
    ResetVariables;        //Reset everything
   //Just by the ID process:
@@ -680,6 +681,7 @@ begin
   if(count<=FPartitions[file_details.Side].FreeSpace)
   or(GetMajorFormatNumber=diAcornUEF)
   or((GetMajorFormatNumber=diCommodore)and(GetMinorFormatNumber in[5,6]))//T64, TAP
+  or((GetMajorFormatNumber=diSinclair)and(GetMinorFormatNumber in[2,3,4]))//Tapes
   or(GetMajorFormatNumber=diSpark)then
    case GetMajorFormatNumber of
     diAcornDFS :Result:=WriteDFSFile(file_details,buffer);     //Write DFS

@@ -2,7 +2,7 @@
 
 Aquest és un fork de [Disc Image Manager](https://github.com/geraldholdsworth/DiscImageManager), de Gerald Holdsworth. Disc Image Manager obre imatges de discs d'ordinadors antics, en llegeix el catàleg i permet extreure'n arxius. També hi pot afegir, esborrar i reanomenar arxius i directoris.
 
-En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb disquets i discs durs de PC (Amstrad PC1512, 86Box, HxC) i amb imatges i cintes de Commodore (VIC-20, C64, C16/Plus4). Els canvis s'han fet amb l'ajuda de Claude (Anthropic). Com que el projecte original no accepta canvis fets amb IA, es mantenen només en aquest fork.
+En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb disquets i discs durs de PC (Amstrad PC1512, 86Box, HxC) i amb imatges i cintes de Commodore (VIC-20, C64, C16/Plus4), Spectrum i Amstrad (CPC, PCW). Els canvis s'han fet amb l'ajuda de Claude (Anthropic). Com que el projecte original no accepta canvis fets amb IA, es mantenen només en aquest fork.
 
 - **Versió:** 1.6.*número de compilació* (per exemple, 1.6.74), per distingir-la de l'original. La finestra "Quant a" conserva el crèdit de l'autor original i hi afegeix "JIMSOFT i Claude".
 - **Descàrregues:** a l'apartat [Releases](../../releases). Cada versió s'anomena `build-N`.
@@ -74,6 +74,22 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
   - extreure les dades d'un bloc (.bin) o els seus polsos (.tap), inserir un bloc de dades o de capçalera o els polsos d'un altre .tap, i esborrar o moure blocs;
   - **Compacta:** treu els blocs que no són de cap arxiu i el soroll, ajunta les pauses seguides i les escurça. Si es vol, també treu tot el que no s'entén.
 
+### Spectrum +3, Amstrad CPC i PCW: discs (.dsk)
+- **Lectura i escriptura** de .dsk i .dsk estès: afegir, reemplaçar, reanomenar, esborrar i extreure arxius, canviar els atributs (només lectura, sistema, arxivat) i crear discs nous.
+- Formats: **Amstrad CPC Data i System**, **Spectrum +3** i **Amstrad PCW** de 180 KB i 720 KB. El format es reconeix pels sectors i pel bloc d'especificació del sector 0, amb blocs d'1 KB i de 2 KB i apuntadors de 8 o 16 bits.
+- Arxius de tots els **números d'usuari** (es mostren com a `NOM.EXT[3]`).
+- Capçaleres **+3DOS** i **AMSDOS**: DIM en mostra el tipus (programa BASIC, bytes, binari...), l'adreça de càrrega i d'execució i la llargada real; en extreure un arxiu, en treu la capçalera. En afegir-ne un, n'hi posa una si se'n demana.
+- Els discs que fa DIM s'han comprovat amb cpmtools (`fsck.cpm`, `cpmls` i `cpmcp`), en els dos sentits.
+
+### Spectrum i Amstrad CPC: cintes (.tap, .tzx i .cdt)
+- **.tap i .tzx de Spectrum** i **.cdt d'Amstrad CPC**: afegir, reemplaçar, reanomenar, esborrar i extreure arxius, i cintes noves.
+  - Spectrum: programes BASIC, matrius, bytes i blocs sense capçalera, amb l'adreça i la línia d'autoarrencada.
+  - CPC: els arxius en blocs de 2 KB, amb la capçalera i el CRC de cada segment.
+  - Els blocs TZX que DIM no fa servir (text, grups, bucles...) es conserven tal com són.
+  - Les cintes de Spectrum que fa DIM s'han comprovat amb Fuse i la ROM real, sense acceleració de càrrega.
+- **Conversió** entre discs i cintes: d'una cinta de Spectrum a un disc +3 i al revés, i d'una cinta de CPC a un disc CPC, amb les capçaleres.
+- **Eines → Blocs i polsos de la cinta**, com a Commodore: llista de blocs, gràfica dels polsos amb les llargades de la ROM, extreure i inserir blocs, moure'ls i compactar la cinta.
+
 ## Formats (del programa original)
 - Acorn DFS (formats Acorn i Watford): lectura i escriptura
 - Acorn ADFS, disquets S, M, L, D, E, E+, F, F+ i discs durs: lectura i escriptura
@@ -86,7 +102,7 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 - MS-DOS FAT12, FAT16 i FAT32, amb noms llargs: lectura i escriptura
 - Commodore 1541 (no de 40 pistes), 1571 i 1581: lectura i escriptura
 - Commodore AmigaDOS, disquets i discs durs, OFS i FFS: lectura i escriptura (FFS no està provat del tot). Encara no hi ha memòria cau de directoris ni caràcters internacionals, ni s'admeten estructures de disc rígid (RDB).
-- Sinclair Spectrum +3 i Amstrad: només lectura
+- Sinclair Spectrum +3 i Amstrad: només lectura (en aquest fork, lectura i escriptura: vegeu més amunt)
 - ISO 9660 i Joliet: només lectura
 
 ## Instruccions

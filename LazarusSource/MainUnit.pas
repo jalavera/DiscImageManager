@@ -2350,8 +2350,9 @@ begin
  if menuResize<>nil then menuResize.Enabled:=ok;
  //The blocks of a tape recording
  if menuTapeBlocks<>nil then
-  menuTapeBlocks.Enabled:=(Image<>nil)and(Image.MajorFormatNumber=diCommodore)
-                          and(Image.MinorFormatNumber=6);
+  menuTapeBlocks.Enabled:=(Image<>nil)
+   and(((Image.MajorFormatNumber=diCommodore)and(Image.MinorFormatNumber=6))
+    or((Image.MajorFormatNumber=diSinclair)and(Image.MinorFormatNumber in[2,3,4])));
  if menuSortFiles<>nil then menuSortFiles.Enabled:=ok;
  if btn_SortFiles<>nil then btn_SortFiles.Enabled:=ok;
  //Change Attributes needs something selected (the root means everything)
@@ -2465,7 +2466,9 @@ end;
 
 procedure TMainForm.TapeBlocksClick(Sender: TObject);
 begin
- if(Image=nil)or(Image.MajorFormatNumber<>diCommodore)or(Image.MinorFormatNumber<>6)then exit;
+ if Image=nil then exit;
+ if not(((Image.MajorFormatNumber=diCommodore)and(Image.MinorFormatNumber=6))
+     or((Image.MajorFormatNumber=diSinclair)and(Image.MinorFormatNumber in[2,3,4])))then exit;
  if ShowTapeBlocks(Image) then
  begin
   HasChanged:=True;
@@ -4602,8 +4605,9 @@ begin
      location:='Starting Block 0x'
               +IntToHex(Image.Disc[dir].Entries[entry].Sector,8);
     //Sinclair - indicates Side, Track and Sector
-    if Image.MajorFormatNumber=diSinclair then
-     location:=' Starting Cluster: 0x'
+    if(Image.MajorFormatNumber=diSinclair)
+    and(Length(Image.Disc[dir].Entries[entry].Clusters)>0)then
+     location:=' Starting Block: 0x'
               +IntToHex(Image.Disc[dir].Entries[entry].Clusters[0],4);
 {     location:= 'Side '  +IntToStr(Image.Disc[dir].Entries[entry].Side)
               +' Track ' +IntToStr(Image.Disc[dir].Entries[entry].Track)
@@ -5573,6 +5577,17 @@ begin
   else  index:=1;
   end;
  end;
+ //Spectrum/Amstrad: any of the discs or tapes
+ if Image.MajorFormatNumber=diSinclair then
+ begin
+  SaveImage.Filter:='Amstrad CPC Data (*.dsk)|*.dsk|Amstrad CPC System (*.dsk)|*.dsk|'
+                   +'Spectrum +3 (*.dsk)|*.dsk|Amstrad PCW 720K (*.dsk)|*.dsk|'
+                   +_T('Tape recording')+' Spectrum (*.tap)|*.tap|'
+                   +_T('Tape recording')+' Spectrum (*.tzx)|*.tzx|'
+                   +_T('Tape recording')+' Amstrad CPC (*.cdt)|*.cdt';
+  index:=Image.SinclairKind+1;
+  if index<1 then index:=1;
+ end;
  SaveImage.FilterIndex:=index;
  //Populate the filename part of the dialogue
  //DOS images are raw sector dumps: optionally keep the original extension
@@ -5599,7 +5614,7 @@ begin
  begin
   //If the name still has the extension first suggested, but another type
   //was chosen, the type chosen wins (in case the name was not changed)
-  if(Image.MajorFormatNumber=diCommodore)
+  if(Image.MajorFormatNumber in[diCommodore,diSinclair])
   and(LowerCase(ExtractFileExt(SaveImage.FileName))='.'+LowerCase(ext))
   and(SaveFilterExt(SaveImage.FilterIndex)<>'')
   and(SaveImage.FilterIndex<>index)then
@@ -5647,6 +5662,18 @@ begin
               +LineEnding+_T('(folders only fit on a 1581; a tape only holds PRG and SEQ files)'));
     exit;
    end;
+  end;
+  //Spectrum/Amstrad, as another type: copied into a new image, as Commodore
+  if(Image.MajorFormatNumber=diSinclair)and(SaveImage.FilterIndex<>index)
+  and(SaveImage.FilterIndex in[1..7])then
+  begin
+   ok:=Image.SaveSinclairAs(SaveImage.FileName,SaveImage.FilterIndex-1,skipped);
+   if not ok then
+    ReportError(_T('Could not save')+' "'+SaveImage.FileName+'"')
+   else
+    if skipped>0 then
+     ShowInfo(IntToStr(skipped)+' '+_T('file(s) could not be copied to the new image'));
+   exit;
   end;
   //Save the image
   if not Image.SaveToFile(SaveImage.FileName,FUEFCompress) then
