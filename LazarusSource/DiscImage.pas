@@ -38,7 +38,7 @@ maintenance easier.
 }
 
 uses Classes,Math,crc,ZStream,StrUtils,SysUtils,Zipper,DateUtils,md5,fpjson,DOM,
-  XMLWrite;
+  XMLWrite,OpticalCore,OpticalFS,OpticalBuild;
 
 {$M+}
 
@@ -135,6 +135,7 @@ type
   UserNumber  : Byte;       //User number (DSK)
   Clusters    : array of Word;//Cluster numbers of where to find the file (DSK)
   HeaderType  : TDSKHeaderType;//Header type on file (DSK)
+  LongLength  : Int64;      //Length, when it can be over 4 GB (CD/DVD/Blu-ray)
  end;
  TSearchResults =array of TDirEntry;
 
@@ -456,6 +457,14 @@ type
   //Provides feedback
   TProgressProc = procedure(Fupdate: String) of Object;
  private
+  FOptImg     : TODImage;
+  FOptVol     : TODVolume;
+  FOptDirs    : array of TODNode;
+  FOptNodes   : array of array of TODNode;
+  FOptKind    : Integer;
+  FOptModified: Boolean;
+  FOptByteBuf : TDIByteArray;
+  FOptByteLBA : Int64;
   FDisc         : TDisc;        //Container for the entire catalogue
   FDOSBootSector: String;       //The DOS boot sector (to see which files it loads)
   FPartitions   : TPartitions;  //Partition details
@@ -1100,6 +1109,25 @@ type
   function DOSShortFilename(path,LFN: String;SFN :String=''): String;
   function BuildDOSFilename(f,e: String): String;
   function DOSReport(CSV: Boolean): TStringList;
+  //CD, DVD and Blu-ray (ISO, BIN/CUE)
+  procedure OptClose;
+  procedure OptLabels;
+  function FormatOptical(minor: Byte): Boolean;
+  function OptUsed(n: TODNode): Int64;
+  function OptPath(dir: Integer): String;
+  function OptFind(filename: String): TODNode;
+  function OptReadOnly(n: TODNode): Boolean;
+  function OptExtract(filename: String;var buffer: TDIByteArray;entry: Integer): Boolean;
+  function OptParentNode(parent: String): TODNode;
+  function OptNewNode(parent: TODNode;name: String;kind: TODNodeKind): TODNode;
+  function OptWrite(var file_details: TDirEntry;var buffer: TDIByteArray): Integer;
+  function OptIndexOf(n: TODNode): Integer;
+  function OptCreateDirectory(var filename,parent,attributes: String): Integer;
+  function OptRename(oldfilename: String;var newfilename: String): Integer;
+  function OptDelete(filename: String): Boolean;
+  function OptAttributes(filename,attributes: String): Boolean;
+  function OptTitle(NewTitle: String): Boolean;
+  function OptReadByte(offset: Int64): Byte;
   //ISO Methods
   function ID_ISO: Boolean;
   procedure ISOFSM;
@@ -1407,8 +1435,34 @@ type
                                               write SetRFSVersionNumber;
   property VersionString:       String        read Fversion;
  public
+  //CD, DVD and Blu-ray
+  OptOptions: TODBuildOptions; //How the image is written when it is saved
+  function IsOptical: Boolean;
+  function OptOpen(AFile: String): Boolean;
+  procedure OptRefresh;
+  function OptNode(dir,entry: Integer): TODNode;
+  function OptExtractToFile(dir,entry: Integer;dest: String): Boolean;
+  function OptAddHostFile(var file_details: TDirEntry;hostfile: String): Integer;
+  function OptDeepScan(progress: TNotifyEvent): Integer;
+  function OptDefaultOptions: TODBuildOptions;
+  function OptCapacity: Int64;
+  function OptSave(AFile: String;progress: TODProgress;var error: String): Boolean;
+  property OptVolume: TODVolume read FOptVol;
+  property OptModified: Boolean read FOptModified;
   destructor Destroy; override;
  End;
+
+//Names shown for what DIM finds hidden on CDs, DVDs and Blu-ray discs
+var
+ OptLabelSessions  : String='[Earlier sessions]';
+ OptLabelSession   : String='Session';
+ OptLabelDeleted   : String='[Deleted]';
+ OptLabelDeletedOne: String='Deleted';
+ OptLabelUnalloc   : String='[Unallocated data]';
+ OptLabelUnallocOne: String='Data of no file';
+ OptLabelAudio     : String='[Audio tracks]';
+ OptLabelAudioOne  : String='Audio track';
+ OptLabelDamaged   : String='Damaged: %d sectors';
 
 implementation
 
@@ -1430,6 +1484,7 @@ sub units. This is so each filing system can have it's own methods.}
 {$INCLUDE 'DiscImage_Spark.pas'}    //Module for SparkFS
 {$INCLUDE 'DiscImage_DOSPlus.pas'}  //Module for Acorn DOS Plus
 {$INCLUDE 'DiscImage_ISO.pas'}      //Module for ISO
+{$INCLUDE 'DiscImage_Optical.pas'}  //Module for CD, DVD and Blu-ray images
 {$INCLUDE 'DiscImage_Containers.pas'}//ImageDisk, Teledisk and CFI floppy images
 {$INCLUDE 'DiscImage_DOSBoot.pas'}//Rebuilding a DOS floppy's boot sector
 

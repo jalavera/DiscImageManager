@@ -148,6 +148,14 @@ const
   ('9660','Joilet','Joilet','Joilet','','','','','','','','','','','',''));
 begin
  Result:='';
+ //CD, DVD and Blu-ray: the file systems on it
+ if IsOptical then
+ begin
+  Result:='CD/DVD/Blu-ray';
+  if FOptVol.Description<>'' then Result:=Result+' ('+FOptVol.Description+')';
+  if GetMinorFormatNumber=1 then Result:=Result+' BIN/CUE';
+  exit;
+ end;
  if GetMajorFormatNumber<=High(FFormatString) then
   if GetMinorFormatNumber<=High(SUB[GetMajorFormatNumber]) then
   begin
@@ -520,6 +528,8 @@ begin
  //If no buffer has been passed, resort to the standard function
  if buffer=nil then
  begin
+  //CD, DVD and Blu-ray: from the image file
+  if FOptImg<>nil then begin Result:=OptReadByte(offset); exit; end;
   //Compensate for interleaving (ADFS L & AFS)
   offset:=DiscAddrToIntOffset(offset);
   //Compensate for emulator header
@@ -757,6 +767,12 @@ function TDiscImage.GetDataLength: Int64;
 function TDiscImage.GetDataLength: Cardinal;
 {$ENDIF}
 begin
+ if FOptImg<>nil then
+ begin
+  {$IFDEF CPU32}Result:=Min(FOptImg.SectorCount*2048,Int64(High(Cardinal)));
+  {$ELSE}Result:=FOptImg.SectorCount*2048;{$ENDIF}
+  exit;
+ end;
  {$IFDEF CPU64}if FStreamed then Result:=FBackSize else {$ENDIF}Result:=Length(Fdata);
 end;
 

@@ -478,6 +478,8 @@ type
   function IsBootNode(Node: TTreeNode): Boolean;
   procedure ResizeClick(Sender: TObject);
   procedure TapeBlocksClick(Sender: TObject);
+  procedure OptReadClick(Sender: TObject);
+  procedure OptScanClick(Sender: TObject);
   function TapFilter: Integer;
   procedure BackupClick(Sender: TObject);
   procedure MakeBackup(filename: String);
@@ -565,6 +567,8 @@ type
    TreePopup           :TPopupMenu; //Right click on a tree arrow
    menuResize,
    menuTapeBlocks,
+   menuOptRead,
+   menuOptScan,
    menuBackup          :TMenuItem;
    FMakeBackup         :Boolean; //Keep a .bak copy of each image opened
    TreePopupNode       :TTreeNode;
@@ -777,7 +781,7 @@ implementation
 
 uses
 {$IFNDEF DIMCONSOLE}
-  AboutUnit,NewImageUnit,ImageDetailUnit,ProgressUnit,SearchUnit,
+  OpticalUI,AboutUnit,NewImageUnit,ImageDetailUnit,ProgressUnit,SearchUnit,
   CustomDialogueUnit,ErrorLogUnit,SettingsUnit,ImportSelectorUnit,
   PWordEditorUnit,AFSPartitionUnit,ChangeInterleaveUnit,CSVPrefUnit,
   ImageReportUnit,FileDragOut,UnknownDiscUnit,TapeViewUnit,{$ENDIF}ConsoleAppUnit,DIMLang;
@@ -1255,6 +1259,18 @@ end;
 {------------------------------------------------------------------------------}
 //Add a file to an image
 {------------------------------------------------------------------------------}
+//Size of a file of the computer (at most 4 GB - 1, for the 32 bit length)
+function HostSize32(f: String): Cardinal;
+var sr: TSearchRec;
+begin
+ Result:=0;
+ if FindFirst(f,faAnyFile,sr)=0 then
+ begin
+  if sr.Size>$FFFFFFFF then Result:=$FFFFFFFF else Result:=sr.Size;
+  FindClose(sr);
+ end;
+end;
+
 function TMainForm.AddFileToImage(filename: String):Integer;
 var
  filedetails: TDirEntry=();
@@ -1481,8 +1497,10 @@ var
     or(Image.MajorFormatNumber=diAcornFS)   //And Acorn FS
     or(Image.MajorFormatNumber=diAmiga)     //And Amiga
     or(Image.MajorFormatNumber=diCommodore) //And Commodore (1581 partitions)
+    or(Image.MajorFormatNumber=diISO)       //And CD, DVD and Blu-ray
     or(Image.MajorFormatNumber=diDOSPlus)then//And DOS Plus
      if(DirList.Selected.Text='$')
+     or(DirList.Selected.Text='D:')
      or(DirList.Selected.Text='AFS$')
      or(DirList.Selected.Text='DF0:')
      or(DirList.Selected.Text='A:')
@@ -1496,6 +1514,8 @@ var
    else{$ENDIF} NewFile.Parent:=Image.GetParent(Fcurrdir);
    //Set the length - the actual length overrides everything else
    NewFile.Length:=Length(buffer);
+   if Image.IsOptical and(Length(buffer)=0)and FileExists(filename)then
+    NewFile.Length:=HostSize32(filename);
    //Does the file already exist?
    Result:=True;
 {$IFNDEF DIMCONSOLE}
@@ -1527,8 +1547,8 @@ var
 begin
  Result:=-5;
  WriteToDebug('MainForm.AddFileToImage('+filename+',TDirEntry)');
- //If there is nothing in the buffer
- if(Length(buffer)=0)and(FileExists(filename))then
+ //If there is nothing in the buffer (CD, DVD and Blu-ray: it is read when it is saved)
+ if(Length(buffer)=0)and(FileExists(filename))and not Image.IsOptical then
  begin
   //Load the file from the host
   try
@@ -1546,7 +1566,8 @@ begin
  end;
  //Only try and add if there is some data (DOS can have empty files)
  if(Length(buffer)>0)
- or((Image.MajorFormatNumber=diDOSPlus)and(FileExists(filename)))then
+ or((Image.MajorFormatNumber=diDOSPlus)and(FileExists(filename)))
+ or(Image.IsOptical and FileExists(filename))then
  begin
   ok:=False;
 {$IFNDEF DIMCONSOLE}
@@ -1593,7 +1614,10 @@ begin
    //Write the File
    if ok then
    begin
-    Result:=Image.WriteFile(NewFile,buffer);
+    if Image.IsOptical and(Length(buffer)=0)and FileExists(filename)then
+     Result:=Image.OptAddHostFile(NewFile,filename)
+    else
+     Result:=Image.WriteFile(NewFile,buffer);
 {$IFNDEF DIMCONSOLE}
     if Fguiopen then
      //Function returns pointer to next item (or parent if no children)
@@ -1963,6 +1987,16 @@ begin
    windowsfilename:=Image.GetWindowsFilename(dir,entry)
   else                //Otherwise use the supplied filename
    windowsfilename:=filename;
+  //CD, DVD and Blu-ray: a piece at a time, as the files can be very big
+  if Image.IsOptical then
+  begin
+   if Image.OptExtractToFile(dir,entry,path+windowsfilename) then
+   begin
+    {$IFNDEF DIMCONSOLE}if not Fguiopen then {$ENDIF}WriteLn('Success.');
+   end
+   else ReportError('Could not download file "'+imagefilename+'"');
+   exit;
+  end;
   if Image.ExtractFile(imagefilename,buffer,entry) then
   begin
    //Save the buffer to the file
@@ -2284,6 +2318,7 @@ begin
  //Translate everything that is already open
  TranslatedForms.Clear;
  TranslateAllForms;
+ OpticalTranslate;
  if Image.FormatNumber<>diInvalidImg then UpdateImageInfo;
 end;
 
@@ -2353,6 +2388,7 @@ begin
   menuTapeBlocks.Enabled:=(Image<>nil)
    and(((Image.MajorFormatNumber=diCommodore)and(Image.MinorFormatNumber=6))
     or((Image.MajorFormatNumber=diSinclair)and(Image.MinorFormatNumber in[2,3,4])));
+ if menuOptScan<>nil then menuOptScan.Enabled:=(Image<>nil)and Image.IsOptical;
  if menuSortFiles<>nil then menuSortFiles.Enabled:=ok;
  if btn_SortFiles<>nil then btn_SortFiles.Enabled:=ok;
  //Change Attributes needs something selected (the root means everything)
@@ -2425,6 +2461,9 @@ var
 begin
  if not FMakeBackup then exit;
  if LowerCase(ExtractFileExt(filename))='.bak' then exit;
+ //Not CD, DVD and Blu-ray images: they are big, and DIM does not change them when
+ //it opens them (saving writes a new one, or adds a session)
+ if Pos(LowerCase(ExtractFileExt(filename)),'.iso.cue.bin.udf')>0 then exit;
  if not SysUtils.FileExists(filename) then exit;
  try
   fsrc:=TFileStream.Create(filename,fmOpenRead or fmShareDenyNone);
@@ -2462,6 +2501,30 @@ begin
  else Result:=7;
  end;
  if Image.TapNTSC then inc(Result);
+end;
+
+{------------------------------------------------------------------------------}
+//Read a CD, DVD or Blu-ray disc into an image, and open it
+{------------------------------------------------------------------------------}
+procedure TMainForm.OptReadClick(Sender: TObject);
+var f: String;
+begin
+ f:=OpticalReadDrive;
+ if f<>'' then
+  if QueryUnsaved then OpenImage(f);
+end;
+
+{------------------------------------------------------------------------------}
+//Look for earlier sessions, deleted files and data of no file on the image
+{------------------------------------------------------------------------------}
+procedure TMainForm.OptScanClick(Sender: TObject);
+var n: Integer;
+begin
+ if(Image=nil)or not Image.IsOptical then exit;
+ n:=OpticalScan(Image);
+ ShowNewImage(Image.Filename);
+ if n=0 then ShowInfo(_T('Nothing hidden has been found.'))
+ else ShowInfo(Format(_T('%d things have been found: they are in the folders in brackets at the end of the root.'),[n]));
 end;
 
 procedure TMainForm.TapeBlocksClick(Sender: TObject);
@@ -4193,7 +4256,7 @@ begin
                            and(not Image.DoubleSided));
  menuAddPartition.Enabled   :=btn_AddPartition.Enabled;
  //Defrag (Compact) button
- btn_defrag.Enabled:=Length(Image.Disc)>0;
+ btn_defrag.Enabled:=(Length(Image.Disc)>0)and not Image.IsOptical;
  UpdateSortControls;
  menudefrag.Enabled:=btn_defrag.Enabled;
  //Change Interleave
@@ -4564,6 +4627,10 @@ begin
       ed_execaddr.Enabled:=True; //Allow editing
      end;
     //Length
+    if(Image.Disc[dir].Entries[entry].DirRef=-1)and(Image.Disc[dir].Entries[entry].LongLength>$FFFFFFFF)then
+     lb_length.Caption:=ConvertToKMG(Image.Disc[dir].Entries[entry].LongLength)+
+                     ' (0x'+IntToHex(Image.Disc[dir].Entries[entry].LongLength,10)+')'
+    else
     if Image.Disc[dir].Entries[entry].DirRef=-1 then
      lb_length.Caption:=ConvertToKMG(Image.Disc[dir].Entries[entry].Length)+
                      ' (0x'+IntToHex(Image.Disc[dir].Entries[entry].Length,8)+')'
@@ -5302,6 +5369,17 @@ begin
  menuBackup.Checked:=FMakeBackup;
  menuBackup.OnClick:=@BackupClick;
  menuDefrag.Parent.Insert(menuTapeBlocks.MenuIndex+1,menuBackup);
+ //CD, DVD and Blu-ray: read a disc, and look for what is hidden on an image
+ menuOptRead:=TMenuItem.Create(menuDefrag.Parent);
+ menuOptRead.Caption:=_T('Read a CD, DVD or Blu-ray disc...');
+ menuOptRead.OnClick:=@OptReadClick;
+ menuDefrag.Parent.Insert(menuTapeBlocks.MenuIndex+1,menuOptRead);
+ menuOptScan:=TMenuItem.Create(menuDefrag.Parent);
+ menuOptScan.Caption:=_T('Look for hidden and deleted data');
+ menuOptScan.OnClick:=@OptScanClick;
+ menuOptScan.Enabled:=False;
+ menuDefrag.Parent.Insert(menuOptRead.MenuIndex+1,menuOptScan);
+ OpticalTranslate;
  //And the 'everything' ones in the View menu too
  menuitem:=TMenuItem.Create(ViewMenu);
  menuitem.Caption:='-';
@@ -5588,6 +5666,13 @@ begin
   index:=Image.SinclairKind+1;
   if index<1 then index:=1;
  end;
+ //CD, DVD and Blu-ray: an ISO, or (CD) a BIN/CUE
+ if Image.IsOptical then
+ begin
+  SaveImage.Filter:=_T('CD/DVD/Blu-ray image')+' (*.iso)|*.iso|'
+                   +_T('CD image with raw sectors')+' BIN/CUE (*.cue)|*.cue';
+  if Image.MinorFormatNumber=1 then index:=2 else index:=1;
+ end;
  SaveImage.FilterIndex:=index;
  //Populate the filename part of the dialogue
  //DOS images are raw sector dumps: optionally keep the original extension
@@ -5673,6 +5758,19 @@ begin
    else
     if skipped>0 then
      ShowInfo(IntToStr(skipped)+' '+_T('file(s) could not be copied to the new image'));
+   exit;
+  end;
+  //CD, DVD and Blu-ray: how it is written is asked first
+  if Image.IsOptical then
+  begin
+   if OpticalSave(Image,SaveImage.FileName,ext) then
+   begin
+    Caption:=ApplicationTitle+' - '+ExtractFileName(Image.Filename);
+    HasChanged:=False;
+    ShowNewImage(Image.Filename);
+    UpdateImageInfo;
+   end
+   else if ext<>'' then ReportError(_T('Could not save')+' "'+SaveImage.FileName+'": '+_T(ext));
    exit;
   end;
   //Save the image
@@ -9367,6 +9465,12 @@ begin
     major:=diDOSPlus;
     minor:=SelectMinor(NewImageForm.DOSOptions);
    end;
+   //CD, DVD, Blu-ray
+   if NewImageForm.SystemOptions[10].Ticked then
+   begin
+    major:=diISO;
+    minor:=SelectMinor(NewImageForm.OptOptions);
+   end;
    //ROM FS
    if NewImageForm.SystemOptions[9].Ticked then
    begin
@@ -9426,6 +9530,7 @@ begin
      diCommodore,
      diSinclair,
      diAmiga,
+     diISO,
      diDOSPlus   : ok:=Image.FormatFDD(major,minor,tracks);
      diSpark     : ok:=Image.FormatFDD(major,filename);
      diAcornUEF  : ok:=Image.FormatFDD(major);
