@@ -690,7 +690,10 @@ begin
  count:=file_details.Length;
  //Only write a file if there is actually any data to be written
  //(DOS can have zero length files, as they are just a directory entry)
- if((count>0)or(GetMajorFormatNumber=diDOSPlus))
+ //(and a Commodore disc can have a DEL entry of 0 blocks: a separator line)
+ if((count>0)or(GetMajorFormatNumber=diDOSPlus)
+  or((GetMajorFormatNumber=diCommodore)
+   and(UpperCase(file_details.ShortFileType)='DEL')))
  and((Length(FPartitions)>0)or(GetMajorFormatNumber=diSpark))then
  begin
   if GetMajorFormatNumber<>diSpark then
