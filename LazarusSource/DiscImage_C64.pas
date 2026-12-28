@@ -164,6 +164,60 @@ begin
 end;
 
 {-------------------------------------------------------------------------------
+The PETSCII graphic ($A1-$DF) that a Unicode character stands for, as PetToStr
+gives it or in the Unicode 13 mapping, or -1 if it is not one
+-------------------------------------------------------------------------------}
+function PetGraphic(u: Cardinal): Integer;
+var k: Integer;
+begin
+ Result:=-1;
+ if u<$80 then exit;
+ for k:=$A1 to $DF do
+  if(PetUni[k]=u)or(PetUni13[k]=u)then exit(k);
+end;
+
+//Read one UTF-8 character of s at i, moving i on
+function PetNextChar(const s: String;var i: Integer): Cardinal;
+begin
+ Result:=PetNextUTF8(s,i);
+end;
+
+{-------------------------------------------------------------------------------
+A name with PETSCII graphics, for places where the text is drawn by the system
+(labels, window titles) rather than by DIM: each graphic becomes the nearest
+character of the WGL4 set, which every Windows, macOS and Linux font has, and
+the invisible variation selectors are left out. Only for showing, never to be
+converted back.
+-------------------------------------------------------------------------------}
+function PetPlainText(const s: String): String;
+const
+ Plain: array[$A1..$DF] of Cardinal=(
+  $258C,$2584,$AF,$5F,$7C,$2592,$7C,$2592,     //A1-A8
+  $2580,$2590,$251C,$2584,$2514,$2510,$5F,$250C,//A9-B0
+  $2534,$252C,$2524,$258C,$258C,$2590,$2580,$2580,//B1-B8
+  $2584,$2518,$2584,$2580,$2518,$2580,$2592,$2500,//B9-C0
+  $2660,$2502,$2500,$AF,$AF,$5F,$2502,$2502,   //C1-C8
+  $2510,$2514,$2518,$2514,$5C,$2F,$250C,$2510, //C9-D0
+  $25CF,$5F,$2665,$2502,$250C,$58,$25CB,$2663, //D1-D8
+  $2502,$2666,$253C,$2592,$2502,$3C0,$2580     //D9-DF
+ );
+var
+ i: Integer=1;
+ u: Cardinal=0;
+ g: Integer=0;
+begin
+ Result:='';
+ while i<=Length(s) do
+ begin
+  u:=PetNextUTF8(s,i);
+  if u=PetAlt then continue;
+  g:=PetGraphic(u);
+  if g>=0 then u:=Plain[g];
+  Result:=Result+PetUTF8(u);
+ end;
+end;
+
+{-------------------------------------------------------------------------------
 Converts PETSCII bytes (as stored in a Commodore directory) into a string.
 Unshifted (upper case/graphics) mode, as the names appear on the C64/VIC-20:
 $20-$5D are as ASCII (letters upper case), $5C is a pound sign, $5E an up
