@@ -22,6 +22,7 @@ Boston, MA 02110-1335, USA.
 {$MODE objFPC}{$H+}
 
 uses
+  {$IFDEF UNIX}cthreads,{$ENDIF} //Threads: reading CD, DVD and Blu-ray drives
   Forms,Interfaces,ConsoleAppUnit,
   MainUnit in 'MainUnit.pas',
   DiscImage in 'DiscImage.pas',

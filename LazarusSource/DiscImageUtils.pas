@@ -77,6 +77,7 @@ begin
   UserNumber   :=0;
   Clusters     :=[];
   HeaderType   :=diNone;
+  LongLength   :=0;
  end;
 end;
 

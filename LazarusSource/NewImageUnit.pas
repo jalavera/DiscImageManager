@@ -75,7 +75,7 @@ type
   procedure ROMFSBinVersAdjClick(Sender: TObject; Button: TUDBtnType);
  private
   const
-   FFormats: array[0..9] of String=       ('Disc Filing System (DFS)',
+   FFormats: array[0..10] of String=      ('Disc Filing System (DFS)',
                                            'Advanced Disc Filing System (ADFS)',
                                            'Commodore 64/128',
                                            'Sinclair Spectrum +3/Amstrad',
@@ -84,7 +84,16 @@ type
                                            '!Spark archive',
                                            'Acorn File Server (AFS0)',
                                            'DOS Plus/DOS',
-                                           'Acorn ROM FS');
+                                           'Acorn ROM FS',
+                                           'CD, DVD, Blu-ray');
+   OpticalFormats: array[0..7] of String=('CD-ROM 700 MB (ISO)',
+                                           'CD-ROM 700 MB (BIN/CUE)',
+                                           'DVD 4.7 GB',
+                                           'DVD DL 8.5 GB',
+                                           'Blu-ray 25 GB',
+                                           'Blu-ray DL 50 GB',
+                                           'Blu-ray XL 100 GB',
+                                           'Blu-ray XL 128 GB');
    DFSFormats: array[0..3] of String=     ('Acorn single sided',
                                            'Acorn double sided',
                                            'Watford single sided',
@@ -137,7 +146,10 @@ type
   SpecOptions,
   AmigaOptions,
   DOSOptions,
+  OptOptions,
   AFSOptions    : array of TRISCOSRadioBox;
+  Optical       : TPanel;
+  OpticalLabel  : TLabel;
  end;
 
 var
@@ -165,6 +177,7 @@ begin
  AFS.Visible          :=SystemOptions[7].Ticked;
  DOS.Visible          :=SystemOptions[8].Ticked;
  ROMFS.Visible        :=SystemOptions[9].Ticked;
+ Optical.Visible      :=SystemOptions[10].Ticked;
  //And tertiary panels
  DFSTracks.Visible :=DFS.Visible;
  AFSSize.Visible   :=AFS.Visible;
@@ -198,7 +211,8 @@ begin
                OR(SystemOptions[6].Ticked) //Spark
                OR(SystemOptions[7].Ticked) //AFS
                OR(SystemOptions[8].Ticked) //DOS
-               OR(SystemOptions[9].Ticked);//ROM FS
+               OR(SystemOptions[9].Ticked) //ROM FS
+               OR(SystemOptions[10].Ticked);//CD, DVD, Blu-ray
 end;
 
 {-------------------------------------------------------------------------------
@@ -235,8 +249,9 @@ begin
  SetNativeOS(AmigaOptions);
  SetNativeOS(DOSOptions);
  SetNativeOS(AFSOptions);
+ SetNativeOS(OptOptions);
  //Reset to the default options
- SystemOptions[MainForm.DIMReg.GetRegValI('DefaultSystemOptions',0)].Ticked:=True;
+ SystemOptions[MainForm.DIMReg.GetRegValI('DefaultSystemOptions',0)mod Length(SystemOptions)].Ticked:=True;
  DFSOptions[MainForm.DIMReg.GetRegValI(   'DefaultDFSOptions',0)].Ticked   :=True;
  DFSTOptions[MainForm.DIMReg.GetRegValI(  'DefaultDFSTOptions',0)].Ticked  :=True;
  ADFSOptions[MainForm.DIMReg.GetRegValI(  'DefaultADFSOptions',0)].Ticked  :=True;
@@ -245,6 +260,7 @@ begin
  AmigaOptions[MainForm.DIMReg.GetRegValI( 'DefaultAmigaOptions',0)].Ticked :=True;
  AFSOptions[MainForm.DIMReg.GetRegValI(   'DefaultAFSOptions',0)].Ticked   :=True;
  DOSOptions[MainForm.DIMReg.GetRegValI(   'DefaultDOSOptions',0)].Ticked   :=True;
+ OptOptions[MainForm.DIMReg.GetRegValI(   'DefaultOptOptions',0)mod Length(OptOptions)].Ticked:=True;
  cb_AFScreatepword.Ticked:=MainForm.DIMReg.GetRegValB('DefaultAFSCreatePword',False);
  AFSImageSize.Position   :=MainForm.DIMReg.GetRegValI('DefaultAFSImageSize'  ,AFSImageSize.Min);
  AFSClick(Sender);
@@ -328,6 +344,7 @@ begin
   SaveToRegistry('AmigaOptions' ,AmigaOptions);
   SaveToRegistry('AFSOptions'   ,AFSOptions);
   SaveToRegistry('DOSOptions'   ,DOSOptions);
+  SaveToRegistry('OptOptions'   ,OptOptions);
   MainForm.DIMReg.SetRegValB('DefaultAFSCreatePWord',cb_AFScreatepword.Ticked);
   MainForm.DIMReg.SetRegValI('DefaultAFSImageSize'  ,AFSImageSize.Position);
   MainForm.DIMReg.SetRegValS('DefaultROMFSTitle'    ,ROMFSTitle.Text);
@@ -419,6 +436,26 @@ begin
  SetLength(SpecOptions,Length(SpectrumFormats));
  //Create the controls
  CreateRadioBoxes(SpectrumLabel,Spectrum,SpecOptions,SpectrumFormats);
+ //CD, DVD and Blu-ray -----------------------------------------------------------
+ //(a panel like the others, made here)
+ Optical:=TPanel.Create(Self);
+ Optical.Parent:=Spectrum.Parent;
+ Optical.BevelOuter:=bvNone;
+ Optical.ParentBackground:=False;
+ Optical.Color:=Spectrum.Color;
+ Optical.OnPaint:=Spectrum.OnPaint;
+ Optical.Visible:=False;
+ OpticalLabel:=TLabel.Create(Optical);
+ OpticalLabel.Parent:=Optical;
+ OpticalLabel.Align:=alTop;
+ OpticalLabel.Caption:='  CD, DVD, Blu-ray';
+ OpticalLabel.Color:=SpectrumLabel.Color;
+ OpticalLabel.Font.Assign(SpectrumLabel.Font);
+ OpticalLabel.Transparent:=False;
+ OpticalLabel.Layout:=SpectrumLabel.Layout;
+ OpticalLabel.Height:=SpectrumLabel.Height;
+ SetLength(OptOptions,Length(OpticalFormats));
+ CreateRadioBoxes(OpticalLabel,Optical,OptOptions,OpticalFormats);
  //Amiga Format ----------------------------------------------------------------
  //Set up the control array
  SetLength(AmigaOptions,Length(AmigaFormats));
@@ -472,6 +509,7 @@ begin
  RepositionPanel(ADFS);
  RepositionPanel(C64);
  RepositionPanel(Spectrum);
+ RepositionPanel(Optical);
  RepositionPanel(Amiga);
  RepositionPanel(DOS);
  RepositionPanel(AFS);

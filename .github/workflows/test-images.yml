@@ -54,6 +54,11 @@ jobs:
           fpc -FuLazarusSource -FEbuild tests/zxtest.lpr
           ./build/zxtest build/zx
           bash tests/zxcheck.sh build/zx
+      - name: CD, DVD and Blu-ray images (checked with xorriso, isoinfo, udfinfo, 7-Zip, bchunk)
+        run: |
+          sudo apt-get install -y -q --no-install-recommends xorriso genisoimage udftools 7zip bchunk
+          fpc -FuLazarusSource -FEbuild tests/optest.lpr
+          bash tests/opcheck.sh build/op
 
   # The same tests with a 32 bit Windows build, as the 32 bit code paths differ
   test-win32:
@@ -87,6 +92,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
           & $env:FPC -gl -FuLazarusSource -FEbuild tests/zxtest.lpr
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+          & $env:FPC -gl -FuLazarusSource -FEbuild tests/optest.lpr
+          if ($LASTEXITCODE -ne 0) { throw 'build failed' }
       - name: Open the test images
         shell: bash
         run: |
@@ -105,4 +112,10 @@ jobs:
           done
           ./build/taptest.exe build/tap || status=1
           ./build/zxtest.exe build/zx || status=1
+          #CD/DVD/Blu-ray: an image of the tests folder, read back
+          ./build/optest.exe new build/w.iso iso,joliet,rr,udf=0x0250 tests || status=1
+          ./build/optest.exe ls build/w.iso | grep -q "optest.lpr" || { echo "FAIL optical image"; status=1; }
+          ./build/optest.exe get build/w.iso optest.lpr build/w.lpr && cmp tests/optest.lpr build/w.lpr || { echo "FAIL optical file"; status=1; }
+          ./build/optest.exe new build/w.cue iso,joliet,rr,raw tests || status=1
+          ./build/optest.exe dump "build/w.cue|noisy=20|bad=30" build/wd.cue raw | grep -q "bad 1 corrected 1" || { echo "FAIL optical reading"; status=1; }
           exit $status

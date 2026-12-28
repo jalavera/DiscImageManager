@@ -92,6 +92,7 @@ Free the instance
 destructor TDiscImage.Destroy;
 begin
  Close;
+ OptClose;
  inherited;
 end;
 
@@ -196,6 +197,13 @@ begin
   //Forget any DOS partitions from the previous image
   SetLength(FDOSPartList,0);
   FDOSPartChoice:=0;
+  //CD, DVD and Blu-ray images are read from the file as they are needed
+  OptClose;
+  if OptOpen(filename) then
+  begin
+   imagefilename:=filename;
+   exit(True);
+  end;
   {$IFDEF CPU64}
   //Large images are streamed from disc on demand rather than loaded entirely
   //into RAM (which would exhaust memory and overflow the 32-bit addressing).
@@ -314,7 +322,7 @@ begin
   diAcornRFS : ReadRFSImage;           //Acorn ROM FS
   diSpark    : ReadSparkArchive;       //Spark archive
   diDOSPlus  : ReadDOSPartition;       //DOS Plus
-  diISO      : ReadISOImage;           //ISO
+  diISO      : if not IsOptical then ReadISOImage;           //ISO
  end;
  //Find the maximum directory entries
  if GetMajorFormatNumber<>diSpark then //Not Spark, as this already provides this info
@@ -363,6 +371,12 @@ var
  end;
 begin
  Result:=False;
+ //CD, DVD and Blu-ray: the image is written from its tree
+ if IsOptical then
+ begin
+  Result:=OptSave(filename,nil,FLoadError);
+  exit;
+ end;
  {$IFDEF CPU64}
  //Streamed images are read-only and hold no in-RAM copy to save
  if FStreamed then
@@ -493,6 +507,7 @@ Closes an image file
 -------------------------------------------------------------------------------}
 procedure TDiscImage.Close;
 begin
+ OptClose;
  CtClear;
  {$IFDEF CPU64}
  //Release any streamed backing store (and temp file) before resetting
@@ -512,7 +527,9 @@ begin
  major :=major AND $FFF;
  minor :=minor AND $F;
  if major<>diDOSPlus then tracks:=tracks MOD 2;
+ if major<>diISO then OptClose;
  case major of
+  diISO      : Result:=FormatOptical(minor);    //Create a CD, DVD or Blu-ray image
   diAcornDFS : Result:=FormatDFS(minor,tracks); //Create DFS
   diAcornADFS: Result:=FormatADFSFloppy(minor); //Create ADFS
   diCommodore: Result:=FormatCDR(minor);        //Create Commodore 64/128
@@ -636,7 +653,8 @@ begin
   diSpark    :Result:=ExtractSparkFile(filename,buffer);   //Extract Spark
   diAcornFS  :Result:=ExtractAFSFile(filename,buffer);     //Extract Acorn FileStore
   diDOSPlus  :Result:=ExtractDOSFile(filename,buffer);     //Extract DOS Plus
-  diISO      :Result:=ExtractISOFile(filename,buffer);     //Extract ISO
+  diISO      :if IsOptical then Result:=OptExtract(filename,buffer,entry)
+              else Result:=ExtractISOFile(filename,buffer);     //Extract ISO
  end;
 end;
 function TDiscImage.ExtractFile(filename:String;Stream:TStream;
@@ -682,6 +700,7 @@ begin
   or(GetMajorFormatNumber=diAcornUEF)
   or((GetMajorFormatNumber=diCommodore)and(GetMinorFormatNumber in[5,6]))//T64, TAP
   or((GetMajorFormatNumber=diSinclair)and(GetMinorFormatNumber in[2,3,4]))//Tapes
+  or IsOptical //CD, DVD and Blu-ray: up to the size of the media
   or(GetMajorFormatNumber=diSpark)then
    case GetMajorFormatNumber of
     diAcornDFS :Result:=WriteDFSFile(file_details,buffer);     //Write DFS
@@ -692,6 +711,7 @@ begin
     diAcornUEF :Result:=WriteCFSFile(file_details,buffer);     //Write CFS
     diAcornRFS :Result:=WriteRFSFile(file_details,buffer);     //Write ROM FS
     diSpark    :Result:=WriteSparkFile(file_details,buffer);   //Write !Spark
+    diISO      :if IsOptical then Result:=OptWrite(file_details,buffer);
     diAcornFS  :Result:=WriteAFSFile(file_details,buffer);     //Write Acorn FS
     diDOSPlus  :Result:=WriteDOSFile(file_details,buffer);     //Write DOS Plus
    end;
@@ -713,6 +733,8 @@ begin
   diCommodore:      //Create directory (partition) on a Commodore 1581
     Result:=CreateCDRDirectory(filename,parent,attributes);
   diSinclair : exit;//Can't create directories on Sinclair/Amstrad
+  diISO      :      //Create directory on a CD, DVD or Blu-ray
+    if IsOptical then Result:=OptCreateDirectory(filename,parent,attributes);
   diAmiga    :      //Create directory on AmigaDOS
     Result:=CreateAmigaDirectory(filename,parent,attributes);
   diAcornUEF : exit;//Can't create directories on CFS
@@ -1223,6 +1245,7 @@ begin
   diAcornFS  : Result:=RenameAFSFile(oldfilename,newfilename);     //Rename AFS
   diSpark    : Result:=RenameSparkFile(oldfilename,newfilename);   //Rename Spark
   diDOSPlus  : Result:=RenameDOSFile(oldfilename,newfilename);     //Rename DOS Plus
+  diISO      : if IsOptical then Result:=OptRename(oldfilename,newfilename);
  end;
 end;
 function TDiscImage.RenameFile(entry:Cardinal;var newfilename: String): Integer;
@@ -1249,6 +1272,7 @@ begin
   diAcornFS  : Result:=DeleteAFSFile(filename);     //Delete Acorn FS
   diSpark    : Result:=DeleteSparkFile(filename);   //Delete SparkFS
   diDOSPlus  : Result:=DeleteDOSFile(filename);     //Delete DOS Plus
+  diISO      : if IsOptical then Result:=OptDelete(filename);
  end;
 end;
 function TDiscImage.DeleteFile(entry: Cardinal): Boolean;
@@ -1421,6 +1445,7 @@ begin
    diAcornFS  : Result:=UpdateAFSAttributes(filename,attributes);         //Update AFS attributes
    diSpark    : Result:=UpdateSparkAttributes(filename,attributes);       //Update Spark attributes
    diDOSPlus  : Result:=UpdateDOSAttributes(filename,attributes);         //Update DOS Plus attributes
+   diISO      : if IsOptical then Result:=OptAttributes(filename,attributes);
   end;
  end;
 end;
@@ -1484,6 +1509,7 @@ begin
    end;
   diCommodore: Result:=UpdateCDRDiscTitle(NewTitle);     //Title Commodore 64/128 Disc
   diSinclair : Result:=UpdateSinclairDiscTitle(NewTitle);//Title Sinclair/Amstrad Disc
+  diISO      : if IsOptical then Result:=OptTitle(NewTitle);
   diAmiga    : Result:=UpdateAmigaDiscTitle(NewTitle);   //Title AmigaDOS Disc
   diAcornUEF : exit;                                     //Can't retitle CFS
   diAcornFS  : Result:=UpdateAFSDiscTitle(NewTitle);     //Title AFS Disc

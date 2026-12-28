@@ -2,7 +2,7 @@
 
 Aquest és un fork de [Disc Image Manager](https://github.com/geraldholdsworth/DiscImageManager), de Gerald Holdsworth. Disc Image Manager obre imatges de discs d'ordinadors antics, en llegeix el catàleg i permet extreure'n arxius. També hi pot afegir, esborrar i reanomenar arxius i directoris.
 
-En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb disquets i discs durs de PC (Amstrad PC1512, 86Box, HxC) i amb imatges i cintes de Commodore (VIC-20, C64, C16/Plus4), Spectrum i Amstrad (CPC, PCW). Els canvis s'han fet amb l'ajuda de Claude (Anthropic). Com que el projecte original no accepta canvis fets amb IA, es mantenen només en aquest fork.
+En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb disquets i discs durs de PC (Amstrad PC1512, 86Box, HxC) i amb imatges i cintes de Commodore (VIC-20, C64, C16/Plus4), Spectrum i Amstrad (CPC, PCW), i amb CD, DVD i Blu-ray. Els canvis s'han fet amb l'ajuda de Claude (Anthropic). Com que el projecte original no accepta canvis fets amb IA, es mantenen només en aquest fork.
 
 - **Versió:** 1.6.*número de compilació* (per exemple, 1.6.74), per distingir-la de l'original. La finestra "Quant a" conserva el crèdit de l'autor original i hi afegeix "JIMSOFT i Claude".
 - **Descàrregues:** a l'apartat [Releases](../../releases). Cada versió s'anomena `build-N`.
@@ -90,6 +90,26 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 - **Conversió** entre discs i cintes: d'una cinta de Spectrum a un disc +3 i al revés, i d'una cinta de CPC a un disc CPC, amb les capçaleres.
 - **Eines → Blocs i polsos de la cinta**, com a Commodore: llista de blocs, gràfica dels polsos amb les llargades de la ROM, extreure i inserir blocs, moure'ls i compactar la cinta.
 
+### CD, DVD i Blu-ray (.iso, .bin/.cue)
+- **Imatges de qualsevol mida** (CD, DVD, Blu-ray, Ultra HD Blu-ray): no es carreguen a la memòria, es llegeixen de l'arxiu a mesura que cal.
+- **Sistemes d'arxius:** ISO 9660 (arxius de més de 4 GB inclosos), Joliet, Rock Ridge (noms, enllaços i permisos), El Torito (arrencada) i UDF de la 1.02 a la 2.60 (amb les particions de metadades del Blu-ray, les virtuals dels CD-R i les de reserva dels regravables).
+- **.bin/.cue:** sectors en cru de 2352 bytes, diverses pistes i sessions i pistes d'àudio, que s'extreuen com a WAV i s'hi poden afegir des de WAV. Els sectors amb errors es corregeixen amb el seu ECC.
+- **Gestió d'arxius:** afegir (arxius de qualsevol mida), extreure, reanomenar, esborrar, crear directoris i canviar el nom del volum.
+- **En desar**, es pot triar:
+  - **una imatge nova**, amb els sistemes d'arxius que es vulguin (ISO 9660, Joliet, Rock Ridge, UDF 1.02, 2.01, 2.50 o 2.60), en .iso o en .bin/.cue. Si la imatge arrenca, l'arrencada El Torito es conserva;
+  - **una sessió nova** afegida a la mateixa imatge: els arxius que no han canviat no es tornen a escriure, i les sessions anteriors s'hi queden, com en un CD multisessió o un DVD+RW.
+- **Eines → Cerca dades amagades i esborrades:** busca a tots els sectors que no són de cap arxiu:
+  - les **sessions anteriors** (també les d'imatges fetes amb xorriso o growisofs), amb els arxius que la darrera sessió amaga;
+  - els **arxius esborrats** en UDF (DVD±RW, BD-RE) que encara hi són;
+  - les **dades sense arxiu**.
+  
+  El que es troba apareix en carpetes entre claudàtors al final de l'arrel i s'hi pot extreure.
+- **Eines → Llegeix un disc CD, DVD o Blu-ray:** fa una imatge .iso (CD, DVD i Blu-ray) o .bin/.cue (CD, amb les pistes d'àudio i les sessions). Funciona al Mac, al Windows i al Linux.
+  - **Errors de lectura:** primer es llegeix tot el que es pot, saltant endavant després de cada error. Després es torna a les zones saltades, es llegeix sector per sector on hi havia errors i, al final, es tornen a provar els sectors dolents a velocitat baixa. Els sectors en cru dels CD es comproven amb l'EDC i es corregeixen amb l'ECC.
+  - L'estat de cada sector es desa en un arxiu `.map` (el format del ddrescue). Una lectura aturada es pot reprendre, i el DIM marca quins arxius tenen sectors que no s'han pogut llegir.
+  - Els discs protegits contra còpia (CSS dels DVD, AACS dels Blu-ray) no es desxifren.
+- S'ha comprovat amb xorriso, isoinfo, udfinfo, 7-Zip i bchunk. La lectura d'unitats s'ha provat amb una unitat simulada; amb unitats reals encara no.
+
 ## Formats (del programa original)
 - Acorn DFS (formats Acorn i Watford): lectura i escriptura
 - Acorn ADFS, disquets S, M, L, D, E, E+, F, F+ i discs durs: lectura i escriptura
@@ -103,7 +123,7 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 - Commodore 1541 (no de 40 pistes), 1571 i 1581: lectura i escriptura
 - Commodore AmigaDOS, disquets i discs durs, OFS i FFS: lectura i escriptura (FFS no està provat del tot). Encara no hi ha memòria cau de directoris ni caràcters internacionals, ni s'admeten estructures de disc rígid (RDB).
 - Sinclair Spectrum +3 i Amstrad: només lectura (en aquest fork, lectura i escriptura: vegeu més amunt)
-- ISO 9660 i Joliet: només lectura
+- ISO 9660 i Joliet: només lectura (en aquest fork, CD, DVD i Blu-ray amb lectura i escriptura: vegeu més amunt)
 
 ## Instruccions
 Al directori Documentation hi ha [les instruccions completes de l'original](Documentation/Disc%20Image%20Manager%20User%20Guide.pdf), en PDF i en anglès. No inclouen els canvis d'aquest fork, que són els que es descriuen més amunt.
