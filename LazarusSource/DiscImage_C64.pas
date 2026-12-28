@@ -101,11 +101,61 @@ begin
 end;
 
 {-------------------------------------------------------------------------------
+PETSCII graphics characters $A1-$DF (unshifted mode) as Unicode, following the
+Unicode 13 mapping (Symbols for Legacy Computing) by Rebecca Bettencourt. The
+same graphics are also at $61-$7F ($60 for $C0) and $E1-$FE: those are given the
+same character followed by U+FE0E (an invisible variation selector), so that the
+exact bytes come back when the name is written.
+-------------------------------------------------------------------------------}
+const
+ PetUni: array[$A1..$DF] of Cardinal=(
+  $258C,$2584,$2594,$2581,$258F,$2592,$2595,$1FB8F,
+  $25E4,$1FB87,$251C,$2597,$2514,$2510,$2582,$250C,
+  $2534,$252C,$2524,$258E,$258D,$1FB88,$1FB82,$1FB83,
+  $2583,$1FB7F,$2596,$259D,$2518,$2598,$259A,$2500,
+  $2660,$1FB72,$1FB78,$1FB77,$1FB76,$1FB7A,$1FB71,$1FB74,
+  $256E,$2570,$256F,$1FB7C,$2572,$2571,$1FB7D,$1FB7E,
+  $25CF,$1FB7B,$2665,$1FB70,$256D,$2573,$25CB,$2663,
+  $1FB75,$2666,$253C,$1FB8C,$2502,$3C0,$25E5
+ );
+ PetAlt=$FE0E;
+
+//A code point as UTF-8
+function PetUTF8(u: Cardinal): String;
+begin
+ if u<$80 then Result:=Chr(u) else
+ if u<$800 then Result:=Chr($C0 or(u shr 6))+Chr($80 or(u and$3F)) else
+ if u<$10000 then Result:=Chr($E0 or(u shr 12))+Chr($80 or((u shr 6)and$3F))
+                         +Chr($80 or(u and$3F))
+ else Result:=Chr($F0 or(u shr 18))+Chr($80 or((u shr 12)and$3F))
+             +Chr($80 or((u shr 6)and$3F))+Chr($80 or(u and$3F));
+end;
+
+//Read one UTF-8 code point at s[i], moving i on (an invalid byte is given as itself)
+function PetNextUTF8(const s: String;var i: Integer): Cardinal;
+var n,k: Integer; c: Byte;
+begin
+ c:=Ord(s[i]); inc(i);
+ if c<$80 then exit(c);
+ if(c and$E0)=$C0 then begin Result:=c and$1F; n:=1; end else
+ if(c and$F0)=$E0 then begin Result:=c and$0F; n:=2; end else
+ if(c and$F8)=$F0 then begin Result:=c and$07; n:=3; end else exit(c);
+ for k:=1 to n do
+  if(i<=Length(s))and((Ord(s[i])and$C0)=$80)then
+  begin
+   Result:=(Result shl 6)or(Ord(s[i])and$3F);
+   inc(i);
+  end
+  else exit($FFFD);
+end;
+
+{-------------------------------------------------------------------------------
 Converts PETSCII bytes (as stored in a Commodore directory) into a string.
 Unshifted (upper case/graphics) mode, as the names appear on the C64/VIC-20:
 $20-$5D are as ASCII (letters upper case), $5C is a pound sign, $5E an up
-arrow, $5F a left arrow. Anything else is shown as {XX}, so that it can be
-converted back exactly. The name ends at the first shifted space ($A0).
+arrow, $5F a left arrow, and the graphics are the matching Unicode characters.
+Anything else is shown as {XX}, so that it can be converted back exactly. The
+name ends at the first shifted space ($A0).
 -------------------------------------------------------------------------------}
 function PetToStr(const b: TDIByteArray): String;
 var
@@ -123,6 +173,9 @@ begin
    $5F       : Result:=Result+#$E2#$86#$90;  //Left arrow
    $20..$5B,
    $5D       : Result:=Result+Chr(c);
+   $A1..$DF  : Result:=Result+PetUTF8(PetUni[c]);
+   $60..$7F  : Result:=Result+PetUTF8(PetUni[c+$60])+PetUTF8(PetAlt);
+   $E1..$FE  : Result:=Result+PetUTF8(PetUni[c-$40])+PetUTF8(PetAlt);
   else         Result:=Result+'{'+IntToHex(c,2)+'}';
   end;
  end;
@@ -139,6 +192,10 @@ var
  n : Integer=0;
  c : Byte=0;
  v : Integer=0;
+ j : Integer=0;
+ k : Integer=0;
+ u : Cardinal=0;
+ g : Integer=0;
  procedure Add(x: Byte);
  begin
   if n<maxlen then
@@ -164,11 +221,34 @@ begin
   if Copy(s,i,2)=#$C2#$A3 then begin Add($5C); inc(i,2); end else //Pound
   if Copy(s,i,3)=#$E2#$86#$91 then begin Add($5E); inc(i,3); end else //Up
   if Copy(s,i,3)=#$E2#$86#$90 then begin Add($5F); inc(i,3); end else //Left
-  if c>=$80 then //Some other UTF-8 character: skip it all
+  if c>=$80 then //Some other UTF-8 character: a PETSCII graphic, or a '-'
   begin
-   Add($2D);
-   inc(i);
-   while(i<=Length(s))and((Ord(s[i])AND$C0)=$80)do inc(i);
+   j:=i;
+   u:=PetNextUTF8(s,j);
+   g:=-1;
+   for k:=$A1 to $DF do if PetUni[k]=u then begin g:=k; break; end;
+   if g>=0 then
+   begin
+    i:=j;
+    //Followed by the variation selector: the other copy of the graphic
+    if i<=Length(s) then
+    begin
+     u:=PetNextUTF8(s,j);
+     if u=PetAlt then
+     begin
+      i:=j;
+      if g>=$C0 then g:=g-$60 else g:=g+$40;
+     end;
+    end;
+    Add(g);
+   end
+   else
+   if u=PetAlt then i:=j //A stray variation selector: nothing
+   else
+   begin
+    Add($2D);
+    i:=j;
+   end;
   end
   else
   begin

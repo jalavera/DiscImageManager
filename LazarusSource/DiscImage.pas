@@ -191,6 +191,7 @@ type
  procedure RemoveControl(var s: String);
  procedure RemoveSpaces(var s: String);
  procedure RemoveTopBit(var title: String);
+ procedure RemoveTopBitKeepUTF8(var title: String);
  procedure ResetDirEntry(var Entry: TDirEntry);
  procedure ResetFileEntry(var fileentry: TFileEntry);
  procedure ValidateWinFilename(var f: String);

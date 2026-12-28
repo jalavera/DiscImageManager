@@ -1674,7 +1674,7 @@ begin
  WriteToDebug('MainForm.AddFileToTree(TTreeNode,'
               +importfilename+','+IntToStr(index)+',...)');
  if(ParentNode=nil)or(index<0)then exit;
- RemoveTopBit(importfilename);
+ RemoveTopBitKeepUTF8(importfilename);
  //Now add the entry to the Directory List
  if ParentNode.HasChildren then
   //Insert it before the one specified
@@ -3817,7 +3817,7 @@ begin
   //Disc name
   title:=Image.Title(partition);
   if title.IsEmpty then title:=' ';
-  RemoveTopBit(title);//Ensure top bit not set
+  RemoveTopBitKeepUTF8(title);//Ensure top bit not set
   ImageDetails.Panels[2].Text:=title;
   if(lb_title.Visible)and(DirTitleLabel.Caption='Disc Title')then
    lb_title.Caption:=title;
@@ -4512,7 +4512,7 @@ begin
                    ,2)+')';
       //Title of the subdirectory
       title:=Image.Disc[Image.Disc[dir].Entries[entry].DirRef].Title;
-      RemoveTopBit(title);
+      RemoveTopBitKeepUTF8(title);
       if Image.MajorFormatNumber<>diISO then if title.IsEmpty then title:=' ';
       DirTitleLabel.Caption:=_T('Directory Title');
       lb_title.Caption:=title;
@@ -4524,7 +4524,7 @@ begin
      filename:=Image.Disc[dr].Directory;
      filetype:='Root Directory';
      title:=Image.Disc[dr].Title;
-     RemoveTopBit(title);
+     RemoveTopBitKeepUTF8(title);
      if Image.MajorFormatNumber<>diISO then if title.IsEmpty then title:=' ';
      if Image.MajorFormatNumber=diAcornADFS then
       DirTitleLabel.Caption:=_T('Directory Title')
@@ -4562,7 +4562,7 @@ begin
     end;
    end;
    //Filename
-   RemoveTopBit(filename);
+   RemoveTopBitKeepUTF8(filename);
    if filename.IsEmpty then filename:='unnamed';
    lb_FileName.Caption:=ReplaceStr(filename,'&','&&');
    //Filetype Image
@@ -4603,7 +4603,7 @@ begin
                                        +Image.DirSep(Image.Disc[dir].Partition)
                                        +filename,entry);
     //Parent
-    RemoveTopBit(temp);
+    RemoveTopBitKeepUTF8(temp);
     lb_parent.Caption:=temp;
     //Timestamp - ADFS, Spark, FileStore, Amiga and DOS only
     if  (Image.Disc[dir].Entries[entry].TimeStamp>0)
@@ -7125,7 +7125,7 @@ begin
     //Disc Title
     title:=Image.Title(side);
     //Remove top bit - this can cause havoc with Mac OS
-    RemoveTopBit(title);
+    RemoveTopBitKeepUTF8(title);
     //Set the edit box
     titles[side].Text:=title;
     titles[0].Enabled:=(not Image.AFSPresent)
@@ -10013,7 +10013,7 @@ begin
      //Load the file
      if Image.ExtractFile(filename,buffer,entry) then
      begin
-      RemoveTopBit(filename);
+      RemoveTopBitKeepUTF8(filename);
       //Check it is not already open
       i:=0;
       index:=-1;
@@ -10551,7 +10551,7 @@ end;
 procedure TMainForm.ReportError(error: String);
 begin
  //Remove the top bit, if present
- RemoveTopBit(error);
+ RemoveTopBitKeepUTF8(error);
  //Show it in the chosen language
  error:=_T(error);
 {$IFNDEF DIMCONSOLE}

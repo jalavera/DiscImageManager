@@ -94,7 +94,7 @@ begin
    line:=results[i].Parent
         +MainForm.Image.DirSep(results[i].Side)+results[i].Filename;
    //Remove any top bit set characters
-   RemoveTopBit(line);
+   RemoveTopBitKeepUTF8(line);
    //And list the result
    lb_searchresults.Items.Add(line);
   end;
