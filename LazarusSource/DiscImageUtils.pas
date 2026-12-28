@@ -92,6 +92,39 @@ begin
 end;
 
 {-------------------------------------------------------------------------------
+Remove top bit set characters, but keep valid UTF-8 characters (names from
+ISO/UDF discs, and Commodore graphics shown as Unicode). Only the bytes that are
+not part of a valid UTF-8 character lose their top bit.
+-------------------------------------------------------------------------------}
+procedure RemoveTopBitKeepUTF8(var title: String);
+var
+ i: Integer=1;
+ n: Integer=0;
+ k: Integer=0;
+ c: Byte=0;
+ ok: Boolean=False;
+begin
+ while i<=Length(title) do
+ begin
+  c:=Ord(title[i]);
+  n:=0;
+  if(c and$E0)=$C0 then n:=1 else
+  if(c and$F0)=$E0 then n:=2 else
+  if(c and$F8)=$F0 then n:=3;
+  ok:=(n>0)and(c>=$C2)and(i+n<=Length(title));
+  if ok then
+   for k:=1 to n do
+    if(Ord(title[i+k])and$C0)<>$80 then ok:=False;
+  if ok then inc(i,n+1)
+  else
+  begin
+   title[i]:=Chr(c and$7F);
+   inc(i);
+  end;
+ end;
+end;
+
+{-------------------------------------------------------------------------------
 Add top bit to spaces
 -------------------------------------------------------------------------------}
 function AddTopBit(title:String):String;

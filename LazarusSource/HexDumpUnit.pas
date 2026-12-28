@@ -87,7 +87,8 @@ type
 {$ENDIF}
   procedure btnSaveTextClick(Sender: TObject);
 {$IFNDEF DIMCONSOLE}
-  procedure DisplayHex(start: Cardinal);
+  function TopAddress: Cardinal;
+   procedure DisplayHex(start: Cardinal);
   procedure edJumpKeyPress(Sender: TObject; var Key: char);
   procedure FormResize(Sender: TObject);
   procedure FormShow(Sender: TObject);
@@ -222,7 +223,7 @@ begin
   //Remove focus from the control
   HexDumpDisplay.SetFocus;
   //Refresh the grid
-  DisplayHex(StrToIntDef('$'+HexDumpDisplay.Cells[0,1],0));
+  DisplayHex(TopAddress);
  end
  else //Ensure it is a number or A to F (i.e. Hex), or Delete/Backspace
   if not(Key in ['0'..'9']+['A'..'F']+['a'..'f'])
@@ -431,7 +432,7 @@ begin
    if MainForm.Fguiopen then
    begin
     //Update the progress bar
-    pbProgress.Position:=Round((pos/Length(buffer))*100);
+    if Length(buffer)>0 then pbProgress.Position:=Round((pos/Length(buffer))*100);
     Application.ProcessMessages;
    end;
 {$ENDIF}
@@ -470,6 +471,16 @@ begin
 end;
 
 {-------------------------------------------------------------------------------
+ Address of the top line shown (0 if nothing is shown, e.g. an empty file)
+-------------------------------------------------------------------------------}
+function THexDumpForm.TopAddress: Cardinal;
+begin
+ Result:=0;
+ if HexDumpDisplay.RowCount>1 then
+  Result:=StrToIntDef('$'+HexDumpDisplay.Cells[0,1],0);
+end;
+
+{-------------------------------------------------------------------------------
  Populates the grid, starting at address 'start'
 -------------------------------------------------------------------------------}
 procedure THexDumpForm.DisplayHex(start: Cardinal);
@@ -484,6 +495,12 @@ begin
  //How many rows are visible on the form?
  rows:=(HexDumpDisplay.Height div HexDumpDisplay.DefaultRowHeight)-1;
  if rows=0 then exit; //None, then leave
+ //An empty file (e.g. a separator line of a C64 listing): just the header
+ if Length(buffer)=0 then
+ begin
+  HexDumpDisplay.RowCount:=1;
+  exit;
+ end;
  //Get the XOR key
  key:=StrToIntDef('$'+edXOR.Text,0);
  //Will this take us beyond the end of the file?
@@ -521,6 +538,7 @@ begin
   if line+1<HexDumpDisplay.RowCount then
    HexDumpDisplay.Cells[0,line+1]:=IntToHex((start div $10)*$10,10);
   //Go through the data just read in
+  if len>0 then
   for ch:=0 to len-1 do
   begin
    //Display each one as hex - colours are dealt with elsewhere
@@ -556,7 +574,7 @@ var
  rows: Cardinal=0;
 begin
  //Get the current top position
- s:=StrtoInt('$'+HexDumpDisplay.Cells[0,1])div$10;
+ s:=TopAddress div$10;
  //And the number of rows available
  rows:=(HexDumpDisplay.Height div HexDumpDisplay.DefaultRowHeight)-2;
  //Move towards the beginning of the file (or start if close enough)
@@ -573,7 +591,7 @@ var
  s: Cardinal=0;
 begin
  //Get the current top position
- s:=StrtoInt('$'+HexDumpDisplay.Cells[0,1])div$10;
+ s:=TopAddress div$10;
  //Can we move up?
  if s>0 then dec(s);
  //Update the display
@@ -589,7 +607,7 @@ var
  rows: Cardinal=0;
 begin
  //Get the current top position
- s:=StrtoInt('$'+HexDumpDisplay.Cells[0,1])div$10;
+ s:=TopAddress div$10;
  //And the number of rows available
  rows:=(HexDumpDisplay.Height div HexDumpDisplay.DefaultRowHeight)-2;
  //And we'll move down towards the end of the file
@@ -606,7 +624,7 @@ var
  s: Cardinal=0;
 begin
  //Get the current top position
- s:=StrtoInt('$'+HexDumpDisplay.Cells[0,1])div$10;
+ s:=TopAddress div$10;
  //Move down one line
  inc(s);
  //Update the display
@@ -782,6 +800,7 @@ begin
  //It should start with 0x0D, then two bytes later should have a pointer to the
  //next 0x0D, all the way to the end of the file.
  Result:=False;
+ if Length(buffer)=0 then exit; //Empty file (e.g. a separator line of a C64 listing)
  if buffer[0]=$0D then
  begin
   Result:=True;
@@ -813,7 +832,7 @@ var
 begin
  //We will just see if all the characters are between 32 and 126. Can also
  //permit 10 (LF), 13 (CR) and 9 (HT).
- Result:=True;
+ Result:=Length(buffer)>0; //An empty file has nothing to show as text
  for ptr:=0 to Length(buffer)-1 do
   if((buffer[ptr]<32)and(buffer[ptr]<>10)and(buffer[ptr]<>13)and(buffer[ptr]<>9))
   or(buffer[ptr]>126)then Result:=False;
@@ -1116,16 +1135,19 @@ begin
  //Bitmaps:
  //The first two bytes should be 'BM', and the next four should be the filesize
  //which will match what we got before
- bmp:=(buffer[0]=ord('B')) and (buffer[1]=ord('M'))
-  and (buffer[2]+buffer[3]*$100+buffer[4]*$10000+buffer[5]*$1000000=size);
+ //(a file too short to hold the signature is not an image: don't read past its end)
+ if size>=6 then
+  bmp:=(buffer[0]=ord('B')) and (buffer[1]=ord('M'))
+   and (buffer[2]+buffer[3]*$100+buffer[4]*$10000+buffer[5]*$1000000=size);
  //PNG:
  //First sixteen bytes will be: 89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52
- png:=True;
- for j:=0 to 15 do
-  if buffer[j]<>pngsig[j] then png:=False;
+ png:=size>=16;
+ if png then
+  for j:=0 to 15 do
+   if buffer[j]<>pngsig[j] then png:=False;
  //JPEG:
  //Starts FF 80
- jpg:=(buffer[0]=$FF)and(buffer[1]=$D8);
+ if size>=2 then jpg:=(buffer[0]=$FF)and(buffer[1]=$D8);
  //If valid image, load into the image display
  if(png)or(bmp)or(jpg)then
  begin
