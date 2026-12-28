@@ -823,7 +823,7 @@ begin
   Result:=(k>=0)and(r.bufferLength=Cardinal(count*2048));
  end
  else
-  Result:=fpPRead(FFd,buf,count*2048,lba*2048)=count*2048;
+  Result:=fpPRead(FFd,PChar(@buf),count*2048,lba*2048)=count*2048;
  if Result then sense.OK:=True else begin sense.Key:=3; sense.ASC:=$11; end;
 end;
 
