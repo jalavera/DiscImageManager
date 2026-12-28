@@ -104,8 +104,9 @@ type
 
  TODDumpOptions = record
   Raw      : Boolean;  //.bin/.cue (CD)
-  Retries  : Integer;  //Extra tries of each bad sector
-  SlowDown : Boolean;  //Lower the speed for the retries
+  Retries  : Integer;  //Extra tries of each bad sector, at low speed...
+  SlowDown : Boolean;  //...only if this is set (off by default: on a CD-R with
+                       //holes in its dye, trying again is no use)
   Skip     : Boolean;  //Skip ahead after an error, and come back later
   Repair   : Boolean;  //Correct raw sectors with ECC
   BlockSize: Integer;  //Sectors per read
@@ -310,7 +311,7 @@ function ODDefaultDump: TODDumpOptions;
 begin
  Result.Raw:=False;
  Result.Retries:=4;
- Result.SlowDown:=True;
+ Result.SlowDown:=False;
  Result.Skip:=True;
  Result.Repair:=True;
  Result.BlockSize:=32;
@@ -1242,7 +1243,9 @@ begin
  n:=ODReadMap(FMapFile,pos,len,st);
  for i:=0 to n-1 do
   for k:=pos[i] div FSecSize to (pos[i]+len[i]) div FSecSize-1 do
-   if(k>=0)and(k<Length(FState))then FState[k]:=st[i];
+   if(k>=0)and(k<Length(FState))then
+    //What was bad is tried once more (another drive, a cleaned disc...)
+    if st[i]='-' then FState[k]:='*' else FState[k]:=st[i];
  FSt.Good:=0; FSt.Bad:=0;
  for k:=0 to High(FState) do
   if FState[k]='+' then inc(FSt.Good) else if FState[k]='-' then inc(FSt.Bad);
@@ -1361,11 +1364,10 @@ begin
    end;
   end;
   //4: tries again, slowly
-  if(FSt.Bad>0)and(FOpt.Retries>0)and not FCancel then
+  if(FSt.Bad>0)and FOpt.SlowDown and(FOpt.Retries>0)and not FCancel then
   begin
    FSt.Phase:=4;
-   if FOpt.SlowDown then
-    if FDrive.IsCD then FDrive.SetSpeed(706) else FDrive.SetSpeed(1385*2);
+   if FDrive.IsCD then FDrive.SetSpeed(706) else FDrive.SetSpeed(1385*2);
    for try_:=1 to FOpt.Retries do
    begin
     for i:=0 to total-1 do

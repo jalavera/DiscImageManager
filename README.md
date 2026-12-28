@@ -105,7 +105,7 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
   
   El que es troba apareix en carpetes entre claudàtors al final de l'arrel i s'hi pot extreure.
 - **Eines → Llegeix un disc CD, DVD o Blu-ray:** fa una imatge .iso (CD, DVD i Blu-ray) o .bin/.cue (CD, amb les pistes d'àudio i les sessions). Funciona al Mac, al Windows i al Linux.
-  - **Errors de lectura:** primer es llegeix tot el que es pot, saltant endavant després de cada error. Després es torna a les zones saltades, es llegeix sector per sector on hi havia errors i, al final, es tornen a provar els sectors dolents a velocitat baixa. Els sectors en cru dels CD es comproven amb l'EDC i es corregeixen amb l'ECC.
+  - **Errors de lectura:** primer es llegeix tot el que es pot, saltant endavant després de cada error. Després es torna a les zones saltades, es llegeix sector per sector on hi havia errors. Només si es marca l'opció, al final es tornen a provar els sectors dolents a velocitat baixa: per defecte no es fa, perquè en un CD-R amb forats a la capa de pintura no serveix de res i triga molt. Els sectors en cru dels CD es comproven amb l'EDC i es corregeixen amb l'ECC.
   - L'estat de cada sector es desa en un arxiu `.map` (el format del ddrescue). Una lectura aturada es pot reprendre, i el DIM marca quins arxius tenen sectors que no s'han pogut llegir.
   - Els discs protegits contra còpia (CSS dels DVD, AACS dels Blu-ray) no es desxifren.
 - S'ha comprovat amb xorriso, isoinfo, udfinfo, 7-Zip i bchunk. La lectura d'unitats s'ha provat amb una unitat simulada; amb unitats reals encara no.

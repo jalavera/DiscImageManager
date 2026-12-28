@@ -127,8 +127,10 @@ xorriso -dev ms.iso -map src / -commit -map extra /extra -rm /hello.txt -commit 
 $T ls ms.iso scan | sed -n '/Earlier sessions/,$p' | grep -q "hello.txt"; check $? "an image grown by xorriso: its first session"
 
 echo "== Reading a drive (simulated: bad, flaky and noisy sectors)"
-$T dump "rr.iso|bad=40,41|flaky=30" d1.iso > d1.txt
-grep -q "bad 2" d1.txt && [ -f d1.iso.map ]; check $? "two bad sectors in the map, the flaky one read"
+$T dump "rr.iso|bad=40,41|flaky=30" d0.iso > d0.txt
+grep -q "bad 3" d0.txt; check $? "by default no slow tries: the flaky sector stays bad"
+$T dump "rr.iso|bad=40,41|flaky=30" d1.iso slow > d1.txt
+grep -q "bad 2" d1.txt && [ -f d1.iso.map ]; check $? "tried again slowly: two bad sectors in the map, the flaky one read"
 $T dump "rr.iso" d1.iso > d2.txt
 cmp -s d1.iso rr.iso && [ ! -f d1.iso.map ]; check $? "read again later: the image is complete"
 $T dump "mixed.cue|noisy=20,21" d3.cue raw > d3.txt
