@@ -47,6 +47,19 @@ begin
     if ReadByte(BAM+$03)=$00 then FFormat:=diCommodore<<4;   //Single sided : 1541
     if ReadByte(BAM+$03)=$80 then FFormat:=diCommodore<<4+1; //Double sided : 1571
    end;
+   //Many discs written by other tools or copiers leave the padding bytes at 0x00
+   //instead of 0xA0, or have another value at offset 0x03, and the drive does not
+   //mind. If the size is that of a D64 or D71 and the BAM looks like one, accept it.
+   if(FFormat=diInvalidImg)and(ReadByte(BAM+$02)in[$41,$00])
+   and(ReadByte(BAM)in[0,18])then
+    case GetDataLength of
+     174848,175531,196608,197376,205312,206114: //35, 40 and 42 tracks, with or without errors
+      if(ReadByte(BAM+$A5)=$32)and(ReadByte(BAM+$A6)=$41)
+      or(ctr>=4)or(ReadByte(BAM)=18)then FFormat:=diCommodore<<4;
+     349696,351062: //1571
+      if(ReadByte(BAM+$03)=$80)or(ReadByte(BAM+$A5)=$32)and(ReadByte(BAM+$A6)=$41)then
+       FFormat:=diCommodore<<4+1;
+    end;
    //BAM is also at track 53 sector 0, for a double sided disc
    //IDing a 1581
    if FFormat=diInvalidImg then //Don't need to ID a 1581 if we already have a 1541/1571
@@ -652,6 +665,11 @@ begin
     end;
    end
    else
+   if(ft=0)and(blocks=0)then
+    //A DEL entry of 0 blocks is a separator line of the listing: its track and
+    //sector often point at the BAM or the directory, which are not its data
+    E.Length:=0
+   else
    begin
     chain:=CDRChain(E.Track,E.Sector,len);
     E.Length:=len;
@@ -1038,6 +1056,12 @@ begin
    if s>=CDRSecs(t) then begin s:=0; inc(t); end;
   end;
   Result:=dest=E.Length;
+  exit;
+ end;
+ if(E.ShortFileType='DEL')and(E.Length=0)then //Separator line: no data
+ begin
+  SetLength(buffer,0);
+  Result:=True;
   exit;
  end;
  chain:=CDRChain(E.Track,E.Sector,len);
@@ -1566,6 +1590,7 @@ begin
   end;
  end
  else
+ if not((E.ShortFileType='DEL')and(Read16b(slot+$1E)=0))then //Separator lines own no sectors
  begin
   chain:=CDRChain(E.Track,E.Sector,len);
   for i:=0 to Length(chain)-1 do
@@ -2157,6 +2182,7 @@ begin
   Result:=True;
   exit;
  end;
+ if(E.ShortFileType='DEL')and(E.Length=0)then exit; //Separator line: no data to overwrite
  chain:=CDRChain(E.Track,E.Sector,len);
  if len<>Cardinal(Length(buffer)) then exit;
  src:=0;
