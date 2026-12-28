@@ -8,7 +8,7 @@ program optest;
   optest append <image> <folder> [<file to delete>]  a new session
   optest ls <image> [scan]
   optest get <image> <path> <output>
-  optest dump <image|bad=..|flaky=..|noisy=..> <output> [raw]
+  optest dump <image|bad=..|flaky=..|noisy=..> <output> [raw] [slow]
                                        read a simulated drive (bad sectors...)
  Options: iso, joliet, rr, udf=0x0102..0x0260, raw (BIN/CUE), noiso}
 {$mode objfpc}{$H+}
@@ -133,7 +133,8 @@ begin
   if not(D.Open and D.ReadInfo)then begin WriteLn('FAIL no drive'); halt(1); end;
   P:=TODDumper.Create(D);
   dopt:=ODDefaultDump;
-  dopt.Raw:=ParamStr(4)='raw';
+  dopt.Raw:=(ParamStr(4)='raw')or(ParamStr(5)='raw');
+  dopt.SlowDown:=(ParamStr(4)='slow')or(ParamStr(5)='slow');
   if not P.Run(ParamStr(3),dopt,err) then begin WriteLn('FAIL ',err); ExitCode:=1; end;
   WriteLn('good ',P.State.Good,' bad ',P.State.Bad,' corrected ',P.State.Corrected);
   exit;

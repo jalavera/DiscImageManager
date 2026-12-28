@@ -434,6 +434,18 @@ begin
  Result:=OptIndexOf(n);
 end;
 
+//Size of a file of the computer (SizeOfFile is only in 64 bit builds)
+function OptHostSize(f: String): Int64;
+var sr: TSearchRec;
+begin
+ Result:=0;
+ if FindFirst(f,faAnyFile,sr)=0 then
+ begin
+  Result:=sr.Size;
+  FindClose(sr);
+ end;
+end;
+
 //Add a file of the computer without reading it into memory
 function TDiscImage.OptAddHostFile(var file_details: TDirEntry;hostfile: String): Integer;
 var
@@ -455,7 +467,7 @@ begin
  begin
   n:=OptNewNode(p,file_details.Filename,nkFile);
   n.HostFile:=hostfile;
-  n.Size:=SizeOfFile(hostfile);
+  n.Size:=OptHostSize(hostfile);
  end;
  n.MTime:=FileDateToDateTime(FileAge(hostfile));
  OptRefresh;

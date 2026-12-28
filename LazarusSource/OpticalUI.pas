@@ -79,6 +79,7 @@ type
   lbInfo: TLabel;
   rgFormat: TRadioGroup;
   seRetries: TSpinEdit;
+  lbTries: TLabel;
   cbSkip,cbSlow,cbECC: TCheckBox;
   edFile: TEdit;
   btBrowse,btRead,btStop,btClose: TButton;
@@ -89,6 +90,7 @@ type
   Made: String;
   Devices: TStringList;
   procedure DriveChange(Sender: TObject);
+  procedure SlowChange(Sender: TObject);
   procedure BrowseClick(Sender: TObject);
   procedure ReadClick(Sender: TObject);
   procedure StopClick(Sender: TObject);
@@ -343,6 +345,13 @@ begin
  if not Drive.IsCD then rgFormat.ItemIndex:=0;
 end;
 
+//The tries only when the bad sectors are tried again
+procedure TOptDriveForm.SlowChange(Sender: TObject);
+begin
+ seRetries.Enabled:=cbSlow.Checked;
+ lbTries.Enabled:=cbSlow.Checked;
+end;
+
 procedure TOptDriveForm.BrowseClick(Sender: TObject);
 var D: TSaveDialog;
 begin
@@ -390,7 +399,7 @@ begin
  Thread.OutFile:=f;
  Thread.Opt:=ODDefaultDump;
  Thread.Opt.Raw:=rgFormat.ItemIndex=1;
- Thread.Opt.Retries:=seRetries.Value;
+ if cbSlow.Checked then Thread.Opt.Retries:=seRetries.Value else Thread.Opt.Retries:=0;
  Thread.Opt.Skip:=cbSkip.Checked;
  Thread.Opt.SlowDown:=cbSlow.Checked;
  Thread.Opt.Repair:=cbECC.Checked;
@@ -517,17 +526,22 @@ begin
   F.edFile:=TEdit.Create(F); F.edFile.Parent:=F; F.edFile.SetBounds(120,y,290,24);
   F.btBrowse:=Btn(F,416,y-2,88,'...',@F.BrowseClick);
   inc(y,36);
-  Lbl(F,12,y+4,_T('Tries of a bad sector'));
-  F.seRetries:=TSpinEdit.Create(F); F.seRetries.Parent:=F;
-  F.seRetries.SetBounds(240,y,70,24); F.seRetries.MinValue:=0; F.seRetries.MaxValue:=99;
-  F.seRetries.Value:=4;
-  inc(y,30);
   F.cbSkip:=TCheckBox.Create(F); F.cbSkip.Parent:=F; F.cbSkip.SetBounds(12,y,492,22);
   F.cbSkip.Caption:=_T('After an error, skip ahead and come back later (as ddrescue)');
   F.cbSkip.Checked:=True; inc(y,24);
+  //Off unless asked for: a hole in the dye of a CD-R does not read slower,
+  //and trying again only takes a long time
   F.cbSlow:=TCheckBox.Create(F); F.cbSlow.Parent:=F; F.cbSlow.SetBounds(12,y,492,22);
   F.cbSlow.Caption:=_T('Try the bad sectors again at low speed');
-  F.cbSlow.Checked:=True; inc(y,24);
+  F.cbSlow.Checked:=False;
+  F.cbSlow.OnChange:=@F.SlowChange;
+  inc(y,26);
+  F.lbTries:=Lbl(F,32,y+4,_T('Tries of a bad sector'));
+  F.seRetries:=TSpinEdit.Create(F); F.seRetries.Parent:=F;
+  F.seRetries.SetBounds(260,y,70,24); F.seRetries.MinValue:=1; F.seRetries.MaxValue:=99;
+  F.seRetries.Value:=4;
+  F.SlowChange(nil);
+  inc(y,32);
   F.cbECC:=TCheckBox.Create(F); F.cbECC.Parent:=F; F.cbECC.SetBounds(12,y,492,22);
   F.cbECC.Caption:=_T('Correct raw CD sectors with their ECC');
   F.cbECC.Checked:=True; inc(y,32);
