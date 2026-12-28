@@ -101,14 +101,28 @@ begin
 end;
 
 {-------------------------------------------------------------------------------
-PETSCII graphics characters $A1-$DF (unshifted mode) as Unicode, following the
-Unicode 13 mapping (Symbols for Legacy Computing) by Rebecca Bettencourt. The
+PETSCII graphics characters $A1-$DF (unshifted mode) as Unicode. PetUni13 is
+the Unicode 13 mapping (Symbols for Legacy Computing) by Rebecca Bettencourt,
+but most systems (macOS among them) have no font with those characters, so the
+names are shown with PetUni: the same, except that the 20 characters from that
+block are replaced by similar ones from older blocks (scan lines, corners...),
+which all systems can draw. Names typed or pasted with either are accepted. The
 same graphics are also at $61-$7F ($60 for $C0) and $E1-$FE: those are given the
 same character followed by U+FE0E (an invisible variation selector), so that the
 exact bytes come back when the name is written.
 -------------------------------------------------------------------------------}
 const
  PetUni: array[$A1..$DF] of Cardinal=(
+  $258C,$2584,$2594,$2581,$258F,$2592,$2595,$2B13,
+  $25E4,$2590,$251C,$2597,$2514,$2510,$2582,$250C,
+  $2534,$252C,$2524,$258E,$258D,$25E8,$2B12,$2580,
+  $2583,$231F,$2596,$259D,$2518,$2598,$259A,$2500,
+  $2660,$23AA,$23AF,$23BB,$23BA,$23BC,$2758,$2759,
+  $256E,$2570,$256F,$231E,$2572,$2571,$231C,$231D,
+  $25CF,$23BD,$2665,$23B8,$256D,$2573,$25CB,$2663,
+  $23B9,$2666,$253C,$25E7,$2502,$3C0,$25E5
+ );
+ PetUni13: array[$A1..$DF] of Cardinal=(
   $258C,$2584,$2594,$2581,$258F,$2592,$2595,$1FB8F,
   $25E4,$1FB87,$251C,$2597,$2514,$2510,$2582,$250C,
   $2534,$252C,$2524,$258E,$258D,$1FB88,$1FB82,$1FB83,
@@ -226,7 +240,7 @@ begin
    j:=i;
    u:=PetNextUTF8(s,j);
    g:=-1;
-   for k:=$A1 to $DF do if PetUni[k]=u then begin g:=k; break; end;
+   for k:=$A1 to $DF do if(PetUni[k]=u)or(PetUni13[k]=u)then begin g:=k; break; end;
    if g>=0 then
    begin
     i:=j;
