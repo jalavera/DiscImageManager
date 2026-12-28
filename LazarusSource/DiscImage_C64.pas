@@ -1405,6 +1405,37 @@ begin
   exit;
  end;
  len:=Length(buffer);
+ //A DEL entry with no data is a separator line of the listing: just the entry,
+ //pointing where the original pointed (often the BAM), with 0 blocks
+ if(ft=0)and(len=0)then
+ begin
+  Result:=-4;//Catalogue full
+  slot:=CDRNewSlot(d);
+  if slot<0 then exit;
+  typ:=$80;
+  if Pos('L',file_details.Attributes)>0 then typ:=typ OR $40;
+  if not CDRValidTS(file_details.Track,file_details.Sector) then
+  begin
+   file_details.Track :=0;
+   file_details.Sector:=0;
+  end;
+  CDRFillSlot(Self,slot,typ,file_details.Track,file_details.Sector,name,0);
+  file_details.Parent       :=GetParent(d);
+  file_details.Length       :=0;
+  file_details.ShortFileType:=LeftStr(CDRFileTypes[0],3);
+  file_details.Filetype     :=Copy(CDRFileTypes[0],4);
+  file_details.Attributes   :='C';
+  if(typ AND $40)=$40 then file_details.Attributes:='CL';
+  file_details.DirRef       :=-1;
+  file_details.LoadAddr     :=0;
+  file_details.ExecAddr     :=0;
+  i:=Length(FDisc[d].Entries);
+  SetLength(FDisc[d].Entries,i+1);
+  FDisc[d].Entries[i]:=file_details;
+  CDRFreeSpaceMap;
+  Result:=i;
+  exit;
+ end;
  blocks:=(len+253)div 254;
  if blocks=0 then blocks:=1;
  //Is there enough space? A partition can grow, if there is room after it
