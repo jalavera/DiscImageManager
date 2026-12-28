@@ -4,7 +4,9 @@
 # Usage: opcheck.sh <folder>   (build/optest must be there)
 T=$PWD/build/optest
 dir=$1
-rm -rf "$dir"; mkdir -p "$dir"; cd "$dir" || exit 1
+[ -d "$dir" ] && chmod -R u+w "$dir"; rm -rf "$dir"; mkdir -p "$dir"; cd "$dir" || exit 1
+# xorriso and 7-Zip keep read-only folders from Rock Ridge: make them writable before removing
+fresh(){ [ -d x ] && chmod -R u+w x; rm -rf x; mkdir x; }
 fail=0
 check() { if [ "$1" = 0 ]; then echo "  ok   $2"; else echo "  FAIL $2"; fail=1; fi; }
 same() { # same files (not the links)
@@ -53,18 +55,18 @@ echo "== ISO 9660, Joliet, Rock Ridge"
 $T new rr.iso iso,joliet,rr src >/dev/null
 isoinfo -d -i rr.iso | grep -q "Volume id: DIMTEST"; check $? "isoinfo reads the volume"
 isoinfo -l -J -i rr.iso | grep -q "Fitxer amb nom llarg"; check $? "isoinfo: Joliet names"
-rm -rf x; mkdir x; xorriso -osirrox on -indev rr.iso -extract / x >/dev/null 2>&1
+fresh; xorriso -osirrox on -indev rr.iso -extract / x >/dev/null 2>&1
 diff -r src x >/dev/null; check $? "xorriso extracts the same files, with the link (Rock Ridge)"
 
 echo "== UDF"
 for r in 0102 0201 0250 0260; do
  $T new u$r.iso iso,joliet,rr,udf=0x$r src >/dev/null
  udfinfo u$r.iso 2>/dev/null | grep -q "udfrev=${r:1:1}.${r:2:2}"; check $? "udfinfo: UDF $r"
- rm -rf x; mkdir x; 7z x -tUDF -ox u$r.iso >/dev/null 2>&1
+ fresh; 7z x -tUDF -ox u$r.iso >/dev/null 2>&1
  same srcnl x; check $? "7-Zip extracts the same files from UDF $r"
 done
 $T new udfonly.iso udf=0x0250,noiso src >/dev/null
-rm -rf x; mkdir x; 7z x -tUDF -ox udfonly.iso >/dev/null 2>&1
+fresh; 7z x -tUDF -ox udfonly.iso >/dev/null 2>&1
 same srcnl x; check $? "UDF 2.50 alone (as on Blu-ray)"
 genisoimage -quiet -udf -J -R -V GEN -o gen.iso src 2>/dev/null
 $T ls gen.iso | grep -q "random.bin 300000"; check $? "reads a UDF image of genisoimage"
@@ -81,7 +83,7 @@ echo "== BIN/CUE"
 $T new raw.cue iso,joliet,rr,raw src >/dev/null
 python3 edc.py raw.bin; check $? "every sector has a right EDC"
 rm -f bc*; bchunk raw.bin raw.cue bc >/dev/null 2>&1
-rm -rf x; mkdir x; xorriso -osirrox on -indev bc01.iso -extract / x >/dev/null 2>&1
+fresh; xorriso -osirrox on -indev bc01.iso -extract / x >/dev/null 2>&1
 diff -r src x >/dev/null; check $? "bchunk: the data track has the files"
 $T new mixed.cue iso,joliet,rr,raw src a.wav b.wav >/dev/null
 rm -f mx*; bchunk -w mixed.bin mixed.cue mx >/dev/null 2>&1
