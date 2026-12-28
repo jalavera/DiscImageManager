@@ -36,7 +36,7 @@ uses
   {$IFNDEF DIMCONSOLE}Graphics,Controls,Forms,Dialogs,StdCtrls,ExtCtrls,Buttons,
   ComCtrls,Menus,DateUtils,ImgList,Clipbrd,FPImage,IntfGraphics,
   ActnList,GraphType,DateTimePicker,Types,RFSDetailUnit,SaveDlgName,{$ENDIF}
-  GJHCustomComponents,fpjson{,DiscImageHelper};
+  GJHCustomComponents,fpjson{$IFNDEF DIMCONSOLE},PetsciiDraw{$ENDIF}{,DiscImageHelper};
 
 type
  //We need a custom TTreeNode, as we want to tag on some extra information
@@ -551,6 +551,7 @@ type
    SortPopup           :TPopupMenu;
    btn_SortFiles       :TToolButton;
    DefragSort          :Integer; //-1 = do not sort when defragging, else 0..7
+   FDetailName         :String;  //Name of the entry in the File Details panel (the label may show it simplified)
    //File list columns (Name, Attributes, Size, Modified, CRC32)
    HeaderBox           :TPaintBox;
    ColW                :array[0..5] of Integer;
@@ -3818,6 +3819,7 @@ begin
   title:=Image.Title(partition);
   if title.IsEmpty then title:=' ';
   RemoveTopBitKeepUTF8(title);//Ensure top bit not set
+  if Image.MajorFormatNumber=diCommodore then title:=PetPlainText(title);
   ImageDetails.Panels[2].Text:=title;
   if(lb_title.Visible)and(DirTitleLabel.Caption='Disc Title')then
    lb_title.Caption:=title;
@@ -4564,7 +4566,13 @@ begin
    //Filename
    RemoveTopBitKeepUTF8(filename);
    if filename.IsEmpty then filename:='unnamed';
-   lb_FileName.Caption:=ReplaceStr(filename,'&','&&');
+   FDetailName:=filename;
+   //Commodore names with PETSCII graphics: the label shows the nearest characters
+   //that every font has (the list shows the real ones)
+   if Image.MajorFormatNumber=diCommodore then
+    lb_FileName.Caption:=ReplaceStr(PetPlainText(filename),'&','&&')
+   else
+    lb_FileName.Caption:=ReplaceStr(filename,'&','&&');
    //Filetype Image
    ft:=Node.ImageIndex;
    if(Image.MajorFormatNumber=diAcornADFS)
@@ -6807,7 +6815,7 @@ begin
  //Re-enable the keyboard shortcuts
  DeleteAFile.Enabled:=True;
  //Get the filename of the directory being edited
- filename:=lb_Filename.Caption;
+ filename:=FDetailName;
  //Add the path, if there is one
  if lb_Parent.Caption<>'' then
   filename:=lb_Parent.Caption+Image.DirSep+filename;
@@ -6842,7 +6850,7 @@ begin
  //Re-enable the keyboard shortcuts
  DeleteAFile.Enabled:=True;
  //Get the filename of the file being edited
- filename:=lb_Filename.Caption;
+ filename:=FDetailName;
  //Add the path, if there is one
  if lb_Parent.Caption<>'' then
   filename:=lb_Parent.Caption+Image.DirSep+filename;
@@ -8414,6 +8422,7 @@ var
  imgidx   : Integer=0;
  TV       : TTreeView=nil;
  txt      : String='';
+ petname  : Boolean=False;
 begin
  WriteToDebug('MainForm.DirListCustomDrawItem');
  if Sender is TTreeView then
@@ -8473,6 +8482,8 @@ begin
      if Image.MajorFormatNumber=diDOSPlus then txt:=_T('root')+' (\)';
     //System files say so
     if(TV=DirList)and(IsBootNode(Node))then txt:=txt+' '+_T('(system file)');
+    petname:=(Image<>nil)and(Image.MajorFormatNumber=diCommodore)
+          and(PetHasGraphics(txt));
     NodeRect:=Node.DisplayRect(False); //Text boundary rectangle
     NodeRect.Left:=NodeRect.Left+indent+TV.ImagesWidth+4; //Left pos
     NodeRect.Top:=NodeRect.Top+2;                         //Top pos
@@ -8496,11 +8507,26 @@ begin
      Brush.Style:=bsSolid; //Solid background
      Brush.Color:=TV.SelectionColor; //Background
      //Paint the background
-     FillRect(NodeRect.Left,NodeRect.Top,
-              NodeRect.Left+TextWidth(txt),NodeRect.Bottom);
+     if petname then
+      FillRect(NodeRect.Left,NodeRect.Top,
+               NodeRect.Left+PetTextWidth(TV.Canvas,txt),NodeRect.Bottom)
+     else
+      FillRect(NodeRect.Left,NodeRect.Top,
+               NodeRect.Left+TextWidth(txt),NodeRect.Bottom);
      Font.Color:=TV.SelectionFontColor; //Foreground
     end else Brush.Style:=bsClear; //Clear background for everything else
     //Finally, write out the text (leaving room for the columns)
+    //(Commodore names with PETSCII graphics: DIM draws the graphics itself)
+    if petname then
+    begin
+     if(TV=DirList)and(Node.Parent<>nil)then
+      PetTextRect(TV.Canvas,Rect(NodeRect.Left,NodeRect.Top,ColW[0]-4,NodeRect.Bottom),
+                  NodeRect.Left,NodeRect.Top,txt)
+     else
+      PetTextRect(TV.Canvas,Rect(NodeRect.Left,NodeRect.Top,NodeRect.Right,NodeRect.Bottom),
+                  NodeRect.Left,NodeRect.Top,txt);
+    end
+    else
     if(TV=DirList)and(Node.Parent<>nil)then
      TextRect(Rect(NodeRect.Left,NodeRect.Top,ColW[0]-4,NodeRect.Bottom),
               NodeRect.Left,NodeRect.Top,txt)
@@ -10014,6 +10040,7 @@ begin
      if Image.ExtractFile(filename,buffer,entry) then
      begin
       RemoveTopBitKeepUTF8(filename);
+      if Image.MajorFormatNumber=diCommodore then filename:=PetPlainText(filename);
       //Check it is not already open
       i:=0;
       index:=-1;
@@ -10309,6 +10336,7 @@ begin
  DoNotUpdate         :=True;
  //Blank the entries
  lb_FileName.Caption :='';
+ FDetailName:='';
  lb_filetype.Caption :='';
  lb_loadaddr.Caption :='';
  lb_execaddr.Caption :='';

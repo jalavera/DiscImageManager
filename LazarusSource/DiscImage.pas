@@ -198,6 +198,9 @@ type
  procedure WintoBBC(var f: String);
  function PetToStr(const b: TDIByteArray): String;
  function StrToPet(s: String;maxlen: Integer=16): TDIByteArray;
+ function PetGraphic(u: Cardinal): Integer;
+ function PetNextChar(const s: String;var i: Integer): Cardinal;
+ function PetPlainText(const s: String): String;
  function CDRMemoryName(addr: Integer): String;
  function CDRBasicLines(const b: TDIByteArray): Integer;
  function CDRHasSys(const b: TDIByteArray): Boolean;
