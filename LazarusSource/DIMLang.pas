@@ -32,7 +32,7 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..608,0..1] of String = (
+ Pairs: array[0..634,0..1] of String = (
   ('Compact...','Compacta...'),
   ('Stop','Atura'),
   ('The image needs ISO 9660 or UDF','La imatge necessita ISO 9660 o UDF'),
@@ -641,7 +641,33 @@ const
   ('The disc will not start (changing to or from FAT32 needs new boot code: use SYS from DOS)','El disc no arrencarà (canviar a FAT32 o des de FAT32 necessita codi d''arrencada nou: feu servir SYS des del DOS)'),
   ('DOS 3 can only use partitions up to 32 MB','El DOS 3 només pot fer servir particions de fins a 32 MB'),
   ('The new volume could not be read','No s''ha pogut llegir el volum nou'),
-  ('Save Side As','Desa la cara com a')
+  ('Save Side As','Desa la cara com a'),
+  ('Read a tape from a sound recording (WAV, FLAC)...','Llegeix una cinta d''un enregistrament de so (WAV, FLAC)...'),
+  ('Save the tape as sound (WAV, FLAC)...','Desa la cinta com a so (WAV, FLAC)...'),
+  ('Read a tape from a sound recording','Llegeix una cinta d''un enregistrament de so'),
+  ('Save the tape as sound','Desa la cinta com a so'),
+  ('Save the tape','Desa la cinta'),
+  ('Machine','Màquina'),
+  ('Video','Vídeo'),
+  ('Samples per second','Mostres per segon'),
+  ('FLAC sound','So FLAC'),
+  ('WAV sound','So WAV'),
+  ('Sound','So'),
+  ('Tape','Cinta'),
+  ('Keep the sound that is not a standard block (turbo loaders)','Conserva el so que no és un bloc estàndard (carregadors turbo)'),
+  ('This image cannot be made into sound','Aquesta imatge no es pot convertir en so'),
+  ('The tape could not be prepared','No s''ha pogut preparar la cinta'),
+  ('There are no PRG or SEQ files to put on a tape','No hi ha cap fitxer PRG ni SEQ per posar en una cinta'),
+  ('The tape has no sound','La cinta no té so'),
+  ('The sound file could not be written','No s''ha pogut escriure el fitxer de so'),
+  ('The recording could not be read','No s''ha pogut llegir l''enregistrament'),
+  ('No tape signal has been found in the recording','No s''ha trobat cap senyal de cinta a l''enregistrament'),
+  ('%d pulses have been read from %.0f seconds of sound.','S''han llegit %d polsos de %.0f segons de so.'),
+  ('%d blocks have been read from %.0f seconds of sound.','S''han llegit %d blocs de %.0f segons de so.'),
+  ('%d of them have a wrong checksum: those parts of the recording are damaged.','%d tenen la suma de verificació incorrecta: aquelles parts de l''enregistrament estan malmeses.'),
+  ('%d stretches of other sound have been kept as they are.','S''han conservat tal com eren %d trossos d''un altre so.'),
+  ('Open the tape that has been made?','Vols obrir la cinta que s''ha fet?'),
+  ('The tape has been saved as sound.','La cinta s''ha desat com a so.')
  );
 
 var

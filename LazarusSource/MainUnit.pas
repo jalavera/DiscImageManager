@@ -480,6 +480,8 @@ type
   procedure TapeBlocksClick(Sender: TObject);
   procedure OptReadClick(Sender: TObject);
   procedure OptScanClick(Sender: TObject);
+  procedure TapeAudioReadClick(Sender: TObject);
+  procedure TapeAudioSaveClick(Sender: TObject);
   function TapFilter: Integer;
   procedure BackupClick(Sender: TObject);
   procedure MakeBackup(filename: String);
@@ -570,6 +572,8 @@ type
    menuTapeBlocks,
    menuOptRead,
    menuOptScan,
+   menuTapeAudioRead,
+   menuTapeAudioSave,
    menuBackup          :TMenuItem;
    FMakeBackup         :Boolean; //Keep a .bak copy of each image opened
    TreePopupNode       :TTreeNode;
@@ -782,7 +786,7 @@ implementation
 
 uses
 {$IFNDEF DIMCONSOLE}
-  OpticalUI,AboutUnit,NewImageUnit,ImageDetailUnit,ProgressUnit,SearchUnit,
+  OpticalUI,TapeAudioUI,AboutUnit,NewImageUnit,ImageDetailUnit,ProgressUnit,SearchUnit,
   CustomDialogueUnit,ErrorLogUnit,SettingsUnit,ImportSelectorUnit,
   PWordEditorUnit,AFSPartitionUnit,ChangeInterleaveUnit,CSVPrefUnit,
   ImageReportUnit,FileDragOut,UnknownDiscUnit,TapeViewUnit,{$ENDIF}ConsoleAppUnit,DIMLang;
@@ -2390,6 +2394,7 @@ begin
    and(((Image.MajorFormatNumber=diCommodore)and(Image.MinorFormatNumber=6))
     or((Image.MajorFormatNumber=diSinclair)and(Image.MinorFormatNumber in[2,3,4])));
  if menuOptScan<>nil then menuOptScan.Enabled:=(Image<>nil)and Image.IsOptical;
+ if menuTapeAudioSave<>nil then menuTapeAudioSave.Enabled:=TapeAudioCanExport(Image);
  if menuSortFiles<>nil then menuSortFiles.Enabled:=ok;
  if btn_SortFiles<>nil then btn_SortFiles.Enabled:=ok;
  //Change Attributes needs something selected (the root means everything)
@@ -2526,6 +2531,28 @@ begin
  ShowNewImage(Image.Filename);
  if n=0 then ShowInfo(_T('Nothing hidden has been found.'))
  else ShowInfo(Format(_T('%d things have been found: they are in the folders in brackets at the end of the root.'),[n]));
+end;
+
+{------------------------------------------------------------------------------}
+//A tape from a sound recording, and a tape as sound
+{------------------------------------------------------------------------------}
+procedure TMainForm.TapeAudioReadClick(Sender: TObject);
+var f: String;
+begin
+ f:=TapeAudioImport;
+ if f<>'' then
+  if AskConfirm(_T('Open the tape that has been made?'),[_T('Yes'),_T('No')])=mrOK then
+   if QueryUnsaved then OpenImage(f);
+end;
+
+procedure TMainForm.TapeAudioSaveClick(Sender: TObject);
+var r: String;
+begin
+ if Image=nil then exit;
+ r:=TapeAudioExport(Image);
+ if r='cancelled' then exit;
+ if r='' then ShowInfo(_T('The tape has been saved as sound.'))
+ else ReportError(r);
 end;
 
 procedure TMainForm.TapeBlocksClick(Sender: TObject);
@@ -5388,6 +5415,16 @@ begin
  menuOptScan.Enabled:=False;
  menuDefrag.Parent.Insert(menuOptRead.MenuIndex+1,menuOptScan);
  OpticalTranslate;
+ //Tapes as sound: a recording read into a tape, and a tape saved as sound
+ menuTapeAudioRead:=TMenuItem.Create(menuDefrag.Parent);
+ menuTapeAudioRead.Caption:=_T('Read a tape from a sound recording (WAV, FLAC)...');
+ menuTapeAudioRead.OnClick:=@TapeAudioReadClick;
+ menuDefrag.Parent.Insert(menuTapeBlocks.MenuIndex+1,menuTapeAudioRead);
+ menuTapeAudioSave:=TMenuItem.Create(menuDefrag.Parent);
+ menuTapeAudioSave.Caption:=_T('Save the tape as sound (WAV, FLAC)...');
+ menuTapeAudioSave.OnClick:=@TapeAudioSaveClick;
+ menuTapeAudioSave.Enabled:=False;
+ menuDefrag.Parent.Insert(menuTapeAudioRead.MenuIndex+1,menuTapeAudioSave);
  //And the 'everything' ones in the View menu too
  menuitem:=TMenuItem.Create(ViewMenu);
  menuitem.Caption:='-';
