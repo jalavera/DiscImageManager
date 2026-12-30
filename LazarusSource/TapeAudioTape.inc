@@ -859,7 +859,11 @@ begin
   //Checksums
   if cpc then
   begin
-   //Sync byte, then 256 byte segments each with its CRC
+   //Sync byte, then 256 byte segments each with its CRC, then a short trailer
+   //(a block cut short by a drop-out does not end on a segment)
+   if(nbytes<259)or(((nbytes-1)mod 258)>8)then inc(rep.BadSums)
+   else
+   begin
    x:=1;
    while x+258<=nbytes do
    begin
@@ -869,6 +873,7 @@ begin
      break;
     end;
     inc(x,258);
+   end;
    end;
   end
   else
@@ -932,4 +937,181 @@ begin
   atCPC     : Result:='.cdt';
  else Result:='.tap';
  end;
+end;
+
+{===============================================================================
+ Several recordings of the same tape, combined
+===============================================================================}
+type
+ TChunk = record
+  At,Len : Integer; //The whole TZX block
+  Id     : Byte;
+  DataAt,
+  DataLen: Integer; //Its data (0x10/0x11)
+  Good   : Boolean;
+ end;
+ TChunks = array of TChunk;
+
+//Is the data of a block right (Spectrum checksum, or the CRC of each CPC segment)?
+function BlockGood(const t: TAudioBytes;at,len: Integer;cpc: Boolean): Boolean;
+var x,k: Integer; chk: Byte;
+begin
+ if cpc then
+ begin
+  //Sync byte, whole 256 byte segments with their CRC, then a short trailer:
+  //a block cut short by a drop-out does not end on a segment
+  Result:=(len>=259)and(((len-1)mod 258)<=8);
+  if not Result then exit;
+  x:=at+1;
+  while x+258<=at+len do
+  begin
+   if CPCSegCRC(t,x,256)<>(t[x+256]shl 8 OR t[x+257]) then exit(False);
+   inc(x,258);
+  end;
+ end
+ else
+ begin
+  chk:=0;
+  for k:=at to at+len-1 do chk:=chk XOR t[k];
+  Result:=(len>0)and(chk=0);
+ end;
+end;
+
+//The blocks of a TZX made by MakeTZX
+function Chunks(const t: TAudioBytes;cpc: Boolean): TChunks;
+var p,n,len: Integer;
+begin
+ Result:=nil;
+ n:=0;
+ p:=10;
+ while p<Length(t) do
+ begin
+  case t[p] of
+   $10: len:=5+RdLE(t,p+3,2);
+   $11: len:=19+RdLE(t,p+16,3);
+   $13: len:=2+t[p+1]*2;
+   $20: len:=3;
+   $30: len:=2+t[p+1];
+  else break;
+  end;
+  SetLength(Result,n+1);
+  Result[n].At:=p; Result[n].Len:=Min(len,Length(t)-p); Result[n].Id:=t[p];
+  Result[n].DataAt:=0; Result[n].DataLen:=0; Result[n].Good:=True;
+  if t[p]=$10 then begin Result[n].DataAt:=p+5; Result[n].DataLen:=len-5; end;
+  if t[p]=$11 then begin Result[n].DataAt:=p+19; Result[n].DataLen:=len-19; end;
+  if Result[n].DataAt>0 then
+   Result[n].Good:=(Result[n].DataAt+Result[n].DataLen<=Length(t))
+               and BlockGood(t,Result[n].DataAt,Result[n].DataLen,cpc);
+  inc(n);
+  inc(p,len);
+ end;
+end;
+
+{-------------------------------------------------------------------------------
+Two recordings of a Spectrum/CPC tape made into one: their data blocks are
+lined up (as two texts are compared: same first byte and length, or the same
+first byte where one of them is damaged), each pair gives its good copy, and a
+good block that only one has (the other lost it in a drop-out) is kept too.
+What a damaged block left behind (pulses kept as they are) goes with it.
+-------------------------------------------------------------------------------}
+function Merge2(const A,B: TAudioBytes;cpc: Boolean;var fixed,added: Integer): TAudioBytes;
+var
+ ca,cb     : TChunks;
+ da,db     : array of Integer;   //The data blocks of each (index into ca/cb)
+ na,nb,i,j,z,k: Integer;
+ sc        : array of array of Integer;
+ pairOf    : array of Integer;   //For each data block of A, its pair in B (-1)
+ extraBefore: array of array of Integer; //Blocks only B has, before each of A's
+ O         : TByteOut;
+ skipraw   : Boolean;
+ bi        : Integer;
+ function FlagA(x: Integer): Integer; begin Result:=A[ca[da[x]].DataAt]; end;
+ function FlagB(x: Integer): Integer; begin Result:=B[cb[db[x]].DataAt]; end;
+ function Score(x,y: Integer): Integer;
+ begin
+  Result:=-1000;
+  if FlagA(x)<>FlagB(y) then exit;
+  if ca[da[x]].DataLen=cb[db[y]].DataLen then Result:=3
+  else if(not ca[da[x]].Good)or(not cb[db[y]].Good)then Result:=1;
+ end;
+ procedure Put(const T: TAudioBytes;const C: TChunk);
+ var q: Integer;
+ begin
+  for q:=C.At to C.At+C.Len-1 do BOPut(O,T[q]);
+ end;
+begin
+ ca:=Chunks(A,cpc); cb:=Chunks(B,cpc);
+ da:=nil; db:=nil;
+ for i:=0 to Length(ca)-1 do if ca[i].DataAt>0 then begin SetLength(da,Length(da)+1); da[High(da)]:=i; end;
+ for i:=0 to Length(cb)-1 do if cb[i].DataAt>0 then begin SetLength(db,Length(db)+1); db[High(db)]:=i; end;
+ na:=Length(da); nb:=Length(db);
+ //Line them up
+ SetLength(sc,na+1,nb+1);
+ for i:=0 to na do sc[i][0]:=-i;
+ for j:=0 to nb do sc[0][j]:=-j;
+ for i:=1 to na do
+  for j:=1 to nb do
+  begin
+   sc[i][j]:=Max(sc[i-1][j]-1,sc[i][j-1]-1);
+   sc[i][j]:=Max(sc[i][j],sc[i-1][j-1]+Score(i-1,j-1));
+  end;
+ SetLength(pairOf,na);
+ SetLength(extraBefore,na+1);
+ for i:=0 to na-1 do pairOf[i]:=-1;
+ i:=na; j:=nb;
+ while(i>0)or(j>0)do
+  if(i>0)and(j>0)and(sc[i][j]=sc[i-1][j-1]+Score(i-1,j-1))and(Score(i-1,j-1)>0)then
+  begin
+   pairOf[i-1]:=j-1;
+   dec(i); dec(j);
+  end
+  else if(i>0)and((j=0)or(sc[i][j]=sc[i-1][j]-1))then dec(i)
+  else
+  begin
+   //Only B has it: before A's block i
+   SetLength(extraBefore[i],Length(extraBefore[i])+1);
+   extraBefore[i][High(extraBefore[i])]:=j-1;
+   dec(j);
+  end;
+ //Put it together
+ O.B:=nil; O.N:=0;
+ for z:=0 to 9 do BOPut(O,A[z]);
+ skipraw:=False;
+ bi:=0; //Data blocks of A seen so far
+ for i:=0 to Length(ca)-1 do
+ begin
+  if(ca[i].Id=$13)and skipraw then continue;
+  skipraw:=False;
+  if ca[i].DataAt=0 then begin Put(A,ca[i]); continue; end;
+  //Good blocks that only B has, before this one (they were lost in A)
+  for k:=High(extraBefore[bi]) downto 0 do
+   if cb[db[extraBefore[bi][k]]].Good then begin Put(B,cb[db[extraBefore[bi][k]]]); inc(added); end;
+  if(not ca[i].Good)and(pairOf[bi]>=0)and cb[db[pairOf[bi]]].Good then
+  begin
+   Put(B,cb[db[pairOf[bi]]]);
+   inc(fixed);
+   skipraw:=True;
+  end
+  else Put(A,ca[i]);
+  inc(bi);
+ end;
+ //Good blocks at the end that only B has
+ for k:=High(extraBefore[na]) downto 0 do
+  if cb[db[extraBefore[na][k]]].Good then begin Put(B,cb[db[extraBefore[na][k]]]); inc(added); end;
+ SetLength(O.B,O.N);
+ Result:=O.B;
+end;
+
+function MergeTZX(const tapes: array of TAudioBytes;cpc: Boolean;
+                  var fixed,stillbad: Integer): TAudioBytes;
+var r,added,z: Integer; C: TChunks;
+begin
+ fixed:=0; stillbad:=0; added:=0;
+ Result:=nil;
+ if Length(tapes)=0 then exit;
+ Result:=Copy(tapes[0]);
+ for r:=1 to Length(tapes)-1 do Result:=Merge2(Result,tapes[r],cpc,fixed,added);
+ inc(fixed,added);
+ C:=Chunks(Result,cpc);
+ for z:=0 to Length(C)-1 do if(C[z].DataAt>0)and not C[z].Good then inc(stillbad);
 end;

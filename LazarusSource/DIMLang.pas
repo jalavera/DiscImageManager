@@ -32,7 +32,7 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..659,0..1] of String = (
+ Pairs: array[0..667,0..1] of String = (
   ('Compact...','Compacta...'),
   ('Stop','Atura'),
   ('The image needs ISO 9660 or UDF','La imatge necessita ISO 9660 o UDF'),
@@ -642,6 +642,14 @@ const
   ('DOS 3 can only use partitions up to 32 MB','El DOS 3 només pot fer servir particions de fins a 32 MB'),
   ('The new volume could not be read','No s''ha pogut llegir el volum nou'),
   ('Save Side As','Desa la cara com a'),
+  ('Play the tape (through the sound output)','Reprodueix la cinta (per la sortida de so)'),
+  ('Stop playing the tape','Atura la reproducció de la cinta'),
+  ('Play the tape','Reprodueix la cinta'),
+  ('Play','Reprodueix'),
+  ('The sound could not be played','No s''ha pogut reproduir el so'),
+  ('There is no program to play sound on this computer','En aquest ordinador no hi ha cap programa per reproduir so'),
+  ('%d recordings have been combined: %d damaged blocks have been taken from the other recordings, %d are still damaged.','S''han combinat %d enregistraments: s''han agafat %d blocs malmesos dels altres enregistraments, i %d continuen malmesos.'),
+  ('%d recordings: the one with the fewest blocks that could not be read has been kept (%s, %d).','%d enregistraments: s''ha conservat el que té menys blocs que no s''han pogut llegir (%s, %d).'),
   ('Move up in the directory','Puja al directori'),
   ('Move down in the directory','Baixa al directori'),
   ('Insert a separator line','Insereix una línia separadora'),

@@ -482,6 +482,7 @@ type
   procedure OptScanClick(Sender: TObject);
   procedure TapeAudioReadClick(Sender: TObject);
   procedure TapeAudioSaveClick(Sender: TObject);
+  procedure TapeAudioPlayClick(Sender: TObject);
   procedure CBMMoveClick(Sender: TObject);
   procedure CBMSeparatorClick(Sender: TObject);
   procedure CBMPetNameClick(Sender: TObject);
@@ -581,6 +582,7 @@ type
    menuOptScan,
    menuTapeAudioRead,
    menuTapeAudioSave,
+   menuTapeAudioPlay,
    menuCBMUp,
    menuCBMDown,
    menuCBMSep,
@@ -2342,6 +2344,8 @@ begin
  begin
   menuTapeAudioRead.Caption:=_T('Read a tape from a sound recording (WAV, FLAC)...');
   menuTapeAudioSave.Caption:=_T('Save the tape as sound (WAV, FLAC)...');
+  if menuTapeAudioPlay.Tag=1 then menuTapeAudioPlay.Caption:=_T('Stop playing the tape')
+  else menuTapeAudioPlay.Caption:=_T('Play the tape (through the sound output)');
   menuCBMUp.Caption      :=_T('Move up in the directory');
   menuCBMDown.Caption    :=_T('Move down in the directory');
   menuCBMSep.Caption     :=_T('Insert a separator line');
@@ -2420,6 +2424,8 @@ begin
     or((Image.MajorFormatNumber=diSinclair)and(Image.MinorFormatNumber in[2,3,4])));
  if menuOptScan<>nil then menuOptScan.Enabled:=(Image<>nil)and Image.IsOptical;
  if menuTapeAudioSave<>nil then menuTapeAudioSave.Enabled:=TapeAudioCanExport(Image);
+ if menuTapeAudioPlay<>nil then
+  menuTapeAudioPlay.Enabled:=TapeAudioCanExport(Image)or TapeAudioPlaying;
  if menuCBMUp<>nil then
  begin
   menuCBMUp.Enabled      :=(Image<>nil)and Image.CDRCanArrange;
@@ -2681,6 +2687,25 @@ begin
  if f<>'' then
   if AskConfirm(_T('Open the tape that has been made?'),[_T('Yes'),_T('No')])=mrOK then
    if QueryUnsaved then OpenImage(f);
+end;
+
+procedure TMainForm.TapeAudioPlayClick(Sender: TObject);
+var r: String;
+begin
+ //Playing (or it was, and has finished): stop
+ if menuTapeAudioPlay.Tag=1 then
+ begin
+  TapeAudioStop;
+  menuTapeAudioPlay.Tag:=0;
+  menuTapeAudioPlay.Caption:=_T('Play the tape (through the sound output)');
+  if not TapeAudioPlaying then exit;
+ end;
+ if Image=nil then exit;
+ r:=TapeAudioPlay(Image);
+ if r='cancelled' then exit;
+ if r<>'' then begin ReportError(r); exit; end;
+ menuTapeAudioPlay.Tag:=1;
+ menuTapeAudioPlay.Caption:=_T('Stop playing the tape');
 end;
 
 procedure TMainForm.TapeAudioSaveClick(Sender: TObject);
@@ -5563,13 +5588,18 @@ begin
  menuTapeAudioSave.OnClick:=@TapeAudioSaveClick;
  menuTapeAudioSave.Enabled:=False;
  menuDefrag.Parent.Insert(menuTapeAudioRead.MenuIndex+1,menuTapeAudioSave);
+ menuTapeAudioPlay:=TMenuItem.Create(menuDefrag.Parent);
+ menuTapeAudioPlay.Caption:=_T('Play the tape (through the sound output)');
+ menuTapeAudioPlay.OnClick:=@TapeAudioPlayClick;
+ menuTapeAudioPlay.Enabled:=False;
+ menuDefrag.Parent.Insert(menuTapeAudioSave.MenuIndex+1,menuTapeAudioPlay);
  //Commodore discs: arranging the directory, PETSCII names, validating
  menuCBMUp:=TMenuItem.Create(menuDefrag.Parent);
  menuCBMUp.Caption:=_T('Move up in the directory');
  menuCBMUp.Tag:=-1;
  menuCBMUp.ShortCut:=ShortCut(38,[ssCtrl,ssShift]);
  menuCBMUp.OnClick:=@CBMMoveClick;
- menuDefrag.Parent.Insert(menuTapeAudioSave.MenuIndex+1,menuCBMUp);
+ menuDefrag.Parent.Insert(menuTapeAudioPlay.MenuIndex+1,menuCBMUp);
  menuCBMDown:=TMenuItem.Create(menuDefrag.Parent);
  menuCBMDown.Caption:=_T('Move down in the directory');
  menuCBMDown.Tag:=1;
