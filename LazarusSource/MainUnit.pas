@@ -2344,8 +2344,8 @@ begin
  CBMToolsTranslate;
  if menuCBMUp<>nil then
  begin
-  menuTapeAudioRead.Caption:=_T('Read a tape from a sound recording (WAV, FLAC)...');
-  menuTapeAudioSave.Caption:=_T('Save the tape as sound (WAV, FLAC)...');
+  menuTapeAudioRead.Caption:=_T('Read a tape from a sound recording (WAV, FLAC, xz)...');
+  menuTapeAudioSave.Caption:=_T('Save the tape as sound (WAV, FLAC, xz)...');
   if menuTapeAudioPlay.Tag=1 then menuTapeAudioPlay.Caption:=_T('Stop playing the tape')
   else menuTapeAudioPlay.Caption:=_T('Play the tape (through the sound output)');
   menuCBMUp.Caption      :=_T('Move up in the directory');
@@ -5594,11 +5594,11 @@ begin
  OpticalTranslate;
  //Tapes as sound: a recording read into a tape, and a tape saved as sound
  menuTapeAudioRead:=TMenuItem.Create(menuDefrag.Parent);
- menuTapeAudioRead.Caption:=_T('Read a tape from a sound recording (WAV, FLAC)...');
+ menuTapeAudioRead.Caption:=_T('Read a tape from a sound recording (WAV, FLAC, xz)...');
  menuTapeAudioRead.OnClick:=@TapeAudioReadClick;
  menuDefrag.Parent.Insert(menuTapeBlocks.MenuIndex+1,menuTapeAudioRead);
  menuTapeAudioSave:=TMenuItem.Create(menuDefrag.Parent);
- menuTapeAudioSave.Caption:=_T('Save the tape as sound (WAV, FLAC)...');
+ menuTapeAudioSave.Caption:=_T('Save the tape as sound (WAV, FLAC, xz)...');
  menuTapeAudioSave.OnClick:=@TapeAudioSaveClick;
  menuTapeAudioSave.Enabled:=False;
  menuDefrag.Parent.Insert(menuTapeAudioRead.MenuIndex+1,menuTapeAudioSave);

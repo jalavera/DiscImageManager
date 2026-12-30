@@ -45,6 +45,29 @@ for src in m16 noise; do
  else bad "FLAC write $src (flac -t)"; fi
 done
 
+# Compressed with xz (.wav.xz, .flac.xz): checked with xz itself, both ways
+if command -v xz >/dev/null; then
+ for src in m16 noise; do
+  $A copy "$W/$src.wav" "$W/$src.plain.wav" >/dev/null
+  for e in wav flac; do
+   $A copy "$W/$src.wav" "$W/$src.ours.$e.xz" >/dev/null
+   $A copy "$W/$src.wav" "$W/$src.plain.$e" >/dev/null
+   if xz -t "$W/$src.ours.$e.xz" && xz -dc "$W/$src.ours.$e.xz" | cmp -s - "$W/$src.plain.$e"
+   then ok "xz write $src.$e.xz"; else bad "xz write $src.$e.xz"; fi
+  done
+  for lvl in 0 6 9e; do
+   xz -$lvl -c "$W/$src.wav" > "$W/$src.$lvl.wav.xz"
+   $A copy "$W/$src.$lvl.wav.xz" "$W/$src.fromxz.wav" >/dev/null
+   if cmp -s "$W/$src.fromxz.wav" "$W/$src.plain.wav"; then ok "xz read $src (xz -$lvl)"
+   else bad "xz read $src (xz -$lvl)"; fi
+  done
+ done
+ # A whole tape, through a .flac.xz
+ $A export build/zx/zx.tzx "$W/xz_tape.flac.xz" 44100 >/dev/null
+ if xz -t "$W/xz_tape.flac.xz" && $A compare build/zx/zx.tzx "$W/xz_tape.flac.xz" spectrum >/dev/null
+ then ok "tape through .flac.xz"; else bad "tape through .flac.xz"; fi
+fi
+
 # Round trips of every kind of tape, through WAV and FLAC
 $A mkuef "$W/acorn.uef" >/dev/null || bad "make a UEF"
 # MSX and Dragon/CoCo tapes, made by castape.py

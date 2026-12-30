@@ -32,7 +32,7 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..696,0..1] of String = (
+ Pairs: array[0..698,0..1] of String = (
   ('Compact...','Compacta...'),
   ('Stop','Atura'),
   ('The image needs ISO 9660 or UDF','La imatge necessita ISO 9660 o UDF'),
@@ -642,6 +642,8 @@ const
   ('DOS 3 can only use partitions up to 32 MB','El DOS 3 només pot fer servir particions de fins a 32 MB'),
   ('The new volume could not be read','No s''ha pogut llegir el volum nou'),
   ('Save Side As','Desa la cara com a'),
+  ('WAV sound compressed with xz','So WAV comprimit amb xz'),
+  ('FLAC sound compressed with xz','So FLAC comprimit amb xz'),
   ('This image cannot be converted to that type','Aquesta imatge no es pot convertir a aquest tipus'),
   ('It has not been saved.','No s''ha desat.'),
   ('Continue','Continua'),
@@ -704,8 +706,8 @@ const
   ('The BAM and the block counts have been written again','S''han tornat a escriure la BAM i els comptes de blocs'),
   ('The disc is correct: the BAM matches the files','El disc és correcte: la BAM coincideix amb els fitxers'),
   ('%d tracks have a wrong count of free blocks in the BAM','%d pistes tenen malament el compte de blocs lliures a la BAM'),
-  ('Read a tape from a sound recording (WAV, FLAC)...','Llegeix una cinta d''un enregistrament de so (WAV, FLAC)...'),
-  ('Save the tape as sound (WAV, FLAC)...','Desa la cinta com a so (WAV, FLAC)...'),
+  ('Read a tape from a sound recording (WAV, FLAC, xz)...','Llegeix una cinta d''un enregistrament de so (WAV, FLAC, xz)...'),
+  ('Save the tape as sound (WAV, FLAC, xz)...','Desa la cinta com a so (WAV, FLAC, xz)...'),
   ('Read a tape from a sound recording','Llegeix una cinta d''un enregistrament de so'),
   ('Save the tape as sound','Desa la cinta com a so'),
   ('Save the tape','Desa la cinta'),

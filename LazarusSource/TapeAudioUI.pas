@@ -498,14 +498,23 @@ begin
  D:=TSaveDialog.Create(nil);
  try
   D.Title:=_T('Save the tape as sound');
-  D.Filter:=_T('FLAC sound')+' (*.flac)|*.flac|'+_T('WAV sound')+' (*.wav)|*.wav';
+  //WAV and FLAC, as they are or compressed with xz (at its most: a recording
+  //of a tape takes a tenth of the room, and nothing is lost)
+  D.Filter:=_T('WAV sound')+' (*.wav)|*.wav|'
+           +_T('WAV sound compressed with xz')+' (*.wav.xz)|*.wav.xz|'
+           +_T('FLAC sound')+' (*.flac)|*.flac|'
+           +_T('FLAC sound compressed with xz')+' (*.flac.xz)|*.flac.xz';
+  D.FilterIndex:=3;
   D.DefaultExt:='flac';
-  D.FileName:=ChangeFileExt(ExtractFileName(Image.Filename),'.flac');
+  D.FileName:=AudioFileName(ChangeFileExt(ExtractFileName(Image.Filename),''),'.flac');
   D.Options:=D.Options+[ofOverwritePrompt];
   if not D.Execute then exit('cancelled');
-  fn:=D.FileName;
-  if(D.FilterIndex=2)and(LowerCase(ExtractFileExt(fn))<>'.wav')then fn:=ChangeFileExt(fn,'.wav');
-  if(D.FilterIndex=1)and(LowerCase(ExtractFileExt(fn))<>'.flac')then fn:=ChangeFileExt(fn,'.flac');
+  case D.FilterIndex of
+   1: fn:=AudioFileName(D.FileName,'.wav');
+   2: fn:=AudioFileName(D.FileName,'.wav.xz');
+   4: fn:=AudioFileName(D.FileName,'.flac.xz');
+  else fn:=AudioFileName(D.FileName,'.flac');
+  end;
  finally
   D.Free;
  end;
@@ -580,7 +589,8 @@ begin
  O:=TOpenDialog.Create(nil);
  try
   O.Title:=_T('Read a tape from a sound recording');
-  O.Filter:=_T('Sound')+' (*.wav, *.flac)|*.wav;*.WAV;*.flac;*.FLAC|'+_T('All files')+'|*';
+  O.Filter:=_T('Sound')+' (*.wav, *.flac, *.wav.xz, *.flac.xz)|*.wav;*.WAV;*.flac;*.FLAC;*.xz;*.XZ|'
+           +_T('All files')+'|*';
   //(several recordings of the same tape can be chosen: they are combined)
   O.Options:=O.Options+[ofAllowMultiSelect];
   if not O.Execute then exit;
