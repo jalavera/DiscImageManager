@@ -453,7 +453,13 @@ type
    Size         : Cardinal;     //Size of the partition, in bytes
    PType        : Byte;         //Partition type
    Logical      : Boolean;      //Logical drive inside an extended partition?
+   Amiga        : Boolean;      //An AmigaDOS partition (Rigid Disk Block)
+   Name         : String;       //  its name (DH0...)
+   Reserved     : Cardinal;     //  its reserved (boot) blocks
   end;
+  //Amiga: addresses in the image, and lists of blocks
+  TAmAddr       = {$IFDEF CPU64}Int64{$ELSE}Cardinal{$ENDIF};
+  TAmBlocks     = array of Cardinal;
   {$IFDEF CPU64}
   //A single resident page of the streamed (read-only) backend cache
   TDIPage       = record
@@ -526,6 +532,15 @@ type
   FDOSVolEntry  : Integer;      //Position of the volume name in the root (DOS)
   FDOSPartList  : array of TDOSMBRPart;//DOS partitions found in an MBR
   FDOSPartChoice: Integer;      //Which of those partitions is open
+  FAmBase       : TAmAddr;      //Amiga: where the open partition starts
+  FAmBlocks,                    //  how many blocks it has
+  FAmRes,                       //  reserved blocks at its start
+  FAmRoot       : Cardinal;     //  its root block
+  FAmDosType    : Byte;         //  DOS\0 to DOS\7
+  FAmRDB        : Boolean;      //  a hard disc with a Rigid Disk Block
+  FAmBitmap     : array of Boolean;//  free blocks
+  FAmBmBlocks   : TAmBlocks;    //  the bitmap blocks
+  FAmNewType    : Byte;         //  file system for new images (DOS\0 to DOS\5)
   secsize,                      //Sector Size
   bpmb,                         //Bits Per Map Bit (Acorn ADFS New)
   dosalloc,                     //Allocation Unit (DOS Plus)
@@ -975,6 +990,34 @@ type
   function UpdateSinclairDiscTitle(title: String): Boolean;
   function ExtractSpectrumFile(filename:String;var buffer:TDIByteArray):Boolean;
   //Commodore Amiga Routines
+  function AmAddr(b: Cardinal): TAmAddr;
+  function AmRead(b: Cardinal): TDIByteArray;
+  procedure AmWrite(b: Cardinal;var buf: TDIByteArray;sumat: Integer=$14);
+  function AmBlockOK(const buf: TDIByteArray): Boolean;
+  procedure AmSetTime(var buf: TDIByteArray;off: Integer;t: TDateTime);
+  function AmGetName(const buf: TDIByteArray): String;
+  procedure AmPutName(var buf: TDIByteArray;name: String);
+  function AmTimeAt(const buf: TDIByteArray): Integer;
+  function AmIntl: Boolean;
+  function AmDirCache: Boolean;
+  function AmLongNames: Boolean;
+  function AmUpper(c: Byte): Byte;
+  function AmSame(a,b: String): Boolean;
+  procedure AmScanRDB;
+  function AmDataBlocks(hdr: Cardinal;var exts: TAmBlocks): TAmBlocks;
+  procedure AmLoadBitmap;
+  procedure AmSaveBitmap;
+  function AmFreeBlocks: Cardinal;
+  function AmAlloc(near: Cardinal): Cardinal;
+  procedure AmFree(b: Cardinal);
+  procedure AmLink(dirblk,hdr: Cardinal);
+  function AmUnlink(dirblk,hdr: Cardinal): Boolean;
+  function AmDirHeaders(dirblk: Cardinal): TAmBlocks;
+  procedure AmRebuildCache(dirblk: Cardinal);
+  procedure AmTouch(dirblk: Cardinal);
+  procedure AmFinish;
+  function AmDirBlock(path: String;var dir: Cardinal): Cardinal;
+  function AmCanWrite: Boolean;
   function ID_Amiga: Boolean;
   function ReadAmigaDisc: Boolean;
   function ReadAmigaDir(dirname: String; offset: Cardinal): TDir;
@@ -1001,18 +1044,8 @@ type
   function AmigaIntToStrAttr(attr: Cardinal): String;
   function AmigaStrToIntAttr(attr: String): Cardinal;
   function AmigaCalculateHashValue(filename: String): Cardinal;
-  procedure AmigaAllocateFSMBlock(addr:Cardinal;used:Boolean;
-                                                          var fsm:TDIByteArray);
-  function GetAmigaFSMOffset(addr: Cardinal;var bit: Byte): Cardinal;
-  function AmigaReadBitmap(var fsm: TDIByteArray): TFragmentArray;
-  procedure AmigaWriteBitmap(fsmlist: TFragmentArray;var fsm: TDIByteArray);
-  function AmigaFindFreeSpace(filelen: Cardinal): TFragmentArray;
   function UpdateAmigaTimeStamp(filename: String;
                                                newtimedate: TDateTime): Boolean;
-  function GetAmigaChain(sector: Cardinal): TFragmentArray;
-  procedure AmigaAddToChain(filename: String;paraddr,sector: Cardinal);
-  function AmigaRemoveFromChain(filename: String;
-                                              paraddr,sector: Cardinal):Boolean;
   procedure ValidateAmigaFile(var filename: String);
   function AmigaReport{(CSV: Boolean)}: TStringList;
   //Acorn CFS Routines
@@ -1436,6 +1469,8 @@ type
   function SelectDOSPartition(index: Integer): Boolean;
   function ReloadFromData: Boolean;
   property DOSPartition:        Integer       read FDOSPartChoice;
+  property AmigaNewDosType:     Byte          read FAmNewType write FAmNewType;
+  property AmigaDosType:        Byte          read FAmDosType;
   {$IFDEF CPU64}
   property Streamed:            Boolean       read FStreamed;
   property StreamThreshold:     Int64         read FStreamThreshold

@@ -454,6 +454,23 @@ var
 begin
  Result:='';
  if(index<0)or(index>=Length(FDOSPartList))then exit;
+ //AmigaDOS partition (Rigid Disk Block)
+ if FDOSPartList[index].Amiga then
+ begin
+  case FDOSPartList[index].PType of
+   0: fat:='OFS';
+   1: fat:='FFS';
+   2: fat:='OFS international';
+   3: fat:='FFS international';
+   4: fat:='OFS directory cache';
+   5: fat:='FFS directory cache';
+   6: fat:='OFS long names';
+   7: fat:='FFS long names';
+  end;
+  Result:=FDOSPartList[index].Name+': - AmigaDOS '+fat+', '
+         +FormatFloat('0.0',FDOSPartList[index].Size/(1024*1024))+' MB';
+  exit;
+ end;
  //Count the primaries and logicals up to this one
  for i:=0 to index do
   if FDOSPartList[i].Logical then inc(logical) else inc(primary);

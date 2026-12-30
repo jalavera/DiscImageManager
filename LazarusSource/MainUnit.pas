@@ -2261,12 +2261,12 @@ begin
  //Nothing to choose from
  if Image.DOSPartitionCount=0 then
  begin
-  if always then ShowInfo('This image does not have a partition table.');
+  if always then ShowInfo(_T('This image does not have a partition table.'));
   exit;
  end;
  if Image.DOSPartitionCount=1 then
  begin
-  if always then ShowInfo('This image has only one DOS partition:'+LineEnding
+  if always then ShowInfo(_T('This image has only one partition:')+LineEnding
                          +Image.DOSPartitionDescription(0));
   exit;
  end;
@@ -2276,9 +2276,9 @@ begin
  try
   for index:=0 to Image.DOSPartitionCount-1 do
    list.Add(Image.DOSPartitionDescription(index));
-  choice:=InputCombo(_T('Select DOS Partition'),
-                     _T('This image contains '+IntToStr(Image.DOSPartitionCount)
-                    +' DOS partitions. Which one do you want to work with?'),
+  choice:=InputCombo(_T('Select Partition'),
+                     _T('This image contains ')+IntToStr(Image.DOSPartitionCount)
+                    +_T(' partitions. Which one do you want to work with?'),
                      list);
  finally
   list.Free;
@@ -5438,7 +5438,7 @@ begin
 {$IFNDEF DIMCONSOLE}
  //Add the option to select the DOS partition (hard disc images)
  menuitem:=TMenuItem.Create(PartitionMenu);
- menuitem.Caption:=_T('Select DOS Partition...');
+ menuitem.Caption:=_T('Select Partition...');
  menuitem.OnClick:=@SelectDOSPartitionClick;
  PartitionMenu.Add(menuitem);
  //Add Refresh Image (reads the image again, from memory), after Close Image
