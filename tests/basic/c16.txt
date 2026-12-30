@@ -1,0 +1,6 @@
+10 graphic 1,1:color 1,2,3:scnclr
+20 do while a<10:a=a+1:loop
+30 if a=1 then print"x":else print"y"
+40 circle 1,160,100,50:draw 1,0,0 to 10,10:box 1,1,1,20,20
+50 trap 100:sound 1,500,60:vol 8:print hex$(255);dec("ff");instr("abc","b")
+60 directory:dload"x":renumber:key 1,"x"

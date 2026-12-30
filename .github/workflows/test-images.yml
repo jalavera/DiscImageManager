@@ -55,6 +55,13 @@ jobs:
           bash tests/dragoncheck.sh build/dragon "build/toolshed/unittest/testdata/dragondos mame.vdk" || status=1
           bash tests/cascheck.sh build/cas || status=1
           exit $status
+      - name: BASIC listings (checked with petcat, listbasic and PC-BASIC)
+        run: |
+          sudo apt-get install -y -q --no-install-recommends vice fuse-emulator-utils
+          python3 -m pip install --user --break-system-packages -q pcbasic
+          export PATH="$HOME/.local/bin:$PATH"
+          fpc -FuLazarusSource -FEbuild tests/basictest.lpr
+          bash tests/basiccheck.sh build/basic
       - name: ImageDisk, Teledisk and CFI floppy images
         run: |
           fpc -FuLazarusSource -FEbuild tests/cttest.lpr

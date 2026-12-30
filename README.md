@@ -81,6 +81,19 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
   - extreure les dades d'un bloc (.bin) o els seus polsos (.tap), inserir un bloc de dades o de capçalera o els polsos d'un altre .tap, i esborrar o moure blocs;
   - **Compacta:** treu els blocs que no són de cap arxiu i el soroll, ajunta les pauses seguides i les escurça. Si es vol, també treu tot el que no s'entén.
 
+### Llistats de BASIC
+- El visualitzador d'arxius mostra els programes BASIC com a llistat (destokenitzats), amb colors, de:
+  - **Commodore BASIC** 2.0 (C64, VIC-20), 3.5 (C16, Plus/4) i 7.0 (C128). Els codis de control dins de les cometes es mostren com els escriu petcat: `{clr}`, `{red}`...
+  - **Sinclair BASIC** (Spectrum 48K i 128K), amb els espais com els posa el mateix Spectrum.
+  - **Locomotive BASIC** (Amstrad CPC 464, 664 i 6128).
+  - **MSX BASIC** (MSX-DOS i cintes).
+  - **GW-BASIC**: els programes desats en format tokenitzat als discs DOS, com els del PC1512.
+  - **Dragon BASIC** amb DragonDOS, i **Color BASIC** de la CoCo.
+  - El **BBC BASIC**, que ja hi era.
+- El dialecte es tria segons la imatge d'on ve l'arxiu, i es pot canviar a la llista de la pestanya.
+- El botó de desar de la pestanya desa el llistat com a **arxiu de text** (UTF-8).
+- Comprovat amb petcat (VICE), listbasic (Fuse) i PC-BASIC, que han de donar el mateix llistat.
+
 ### Commodore Amiga (.adf, .hdf)
 - **Escriptura refeta de cap a peu.** La d'abans espatllava els arxius dels discs FFS i deixava el mapa de blocs lliures malament. Ara totes les operacions (afegir, reemplaçar, esborrar, reanomenar, moure, crear directoris, canviar atributs i dates, i el nom del disc) mantenen el que AmigaDOS necessita: la suma de verificació de cada bloc, les cadenes de la taula de dispersió, el mapa de blocs lliures, la memòria cau dels directoris i les dates de modificació.
 - **Tots els sistemes de fitxers d'AmigaDOS**, de DOS\0 a DOS\7: OFS i FFS, amb noms internacionals, amb memòria cau de directoris i amb noms llargs (fins a 107 caràcters).
@@ -128,6 +141,7 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
   - **Commodore** (C64, VIC-20, C16/Plus/4): cada ona es desa tal com és en un .tap, i així també es conserven els carregadors turbo; DIM hi troba després els arxius. Si l'enregistrament té la polaritat invertida, ho detecta sol.
   - **Spectrum** (.tzx) i **Amstrad CPC** (.cdt): els blocs amb to pilot, sincronia i dades es llegeixen com a blocs estàndard o turbo, amb les durades mesurades, i se'n comproven la suma de verificació (Spectrum) o el CRC de cada segment (CPC). El so que no és un bloc estàndard es pot conservar tal com és (com a seqüències de polsos), perquè no es perdi cap carregador especial.
   - La lectura s'adapta al volum de l'enregistrament i aguanta soroll, filtres, polaritat invertida i diferències de velocitat d'un 4 %.
+- **MSX i Dragon/CoCo (.cas):** les cintes es desen com a so i es llegeixen d'enregistraments. A l'MSX, a 1.200 baud (en llegir, també a 2.400); al Dragon i a la CoCo, amb la suma de verificació de cada bloc.
 - **Acorn BBC Micro i Electron (.uef):** les cintes es desen com a so i es llegeixen d'un enregistrament (1.200 baud, amb el CRC de cada bloc), també els .uef comprimits. (Correcció: abans tots els .uef s'obrien buits.)
 - **Diversos enregistraments de la mateixa cinta:** si se'n trien uns quants alhora, DIM els combina. A Spectrum i CPC agafa de cada enregistrament els blocs que estan bé; a Commodore i Acorn es queda amb l'enregistrament que té menys errors.
 - **Eines → Reprodueix la cinta:** fa sonar la cinta per la sortida de so, per carregar-la en una màquina real o en un emulador que llegeixi del micròfon.

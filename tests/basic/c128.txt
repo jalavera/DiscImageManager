@@ -1,0 +1,5 @@
+10 fast:graphic 1,1:sprite 1,1,2:movspr 1,100,100
+20 bank 15:x=pot(1):y=rspcolor(1):z=1 xor 2:play"cdefg":slow
+30 do:loop until x=1:window 0,0,39,24:begin:bend
+40 dopen#1,"x":dclose#1:catalog:sleep 1:fetch 1,2,3,4:stash 1,2,3,4:swap 1,2,3,4
+50 print"{clr}"rwindow(2):envelope 1,2:tempo 10:filter 1000:collision 1
