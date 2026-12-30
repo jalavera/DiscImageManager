@@ -54,6 +54,11 @@ jobs:
           fpc -FuLazarusSource -FEbuild tests/zxtest.lpr
           ./build/zxtest build/zx
           bash tests/zxcheck.sh build/zx
+      - name: Tapes as sound (WAV and FLAC, checked with flac and sox)
+        run: |
+          sudo apt-get install -y -q --no-install-recommends flac sox
+          fpc -FuLazarusSource -FEbuild tests/audiotest.lpr
+          bash tests/audiocheck.sh build/audio
       - name: CD, DVD and Blu-ray images (checked with xorriso, isoinfo, udfinfo, 7-Zip, bchunk)
         run: |
           sudo apt-get install -y -q --no-install-recommends xorriso genisoimage udftools 7zip bchunk
@@ -94,6 +99,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
           & $env:FPC -gl -FuLazarusSource -FEbuild tests/optest.lpr
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+          & $env:FPC -gl -FuLazarusSource -FEbuild tests/audiotest.lpr
+          if ($LASTEXITCODE -ne 0) { throw 'build failed' }
       - name: Open the test images
         shell: bash
         run: |
@@ -112,6 +119,12 @@ jobs:
           done
           ./build/taptest.exe build/tap || status=1
           ./build/zxtest.exe build/zx || status=1
+          #Tapes as sound: each kind through WAV and FLAC and back
+          mkdir -p build/audio
+          ./build/audiotest.exe roundtrip build/tap/c64pal.tap c64 build/audio || status=1
+          ./build/audiotest.exe roundtrip build/tap/c16pal.tap c16 build/audio || status=1
+          ./build/audiotest.exe roundtrip build/zx/zx.tzx spectrum build/audio || status=1
+          ./build/audiotest.exe roundtrip build/zx/cpc.cdt cpc build/audio || status=1
           #CD/DVD/Blu-ray: an image of the tests folder, read back
           ./build/optest.exe new build/w.iso iso,joliet,rr,udf=0x0250 tests || status=1
           ./build/optest.exe ls build/w.iso | grep -q "optest.lpr" || { echo "FAIL optical image"; status=1; }

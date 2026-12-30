@@ -90,6 +90,15 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 - **Conversió** entre discs i cintes: d'una cinta de Spectrum a un disc +3 i al revés, i d'una cinta de CPC a un disc CPC, amb les capçaleres.
 - **Eines → Blocs i polsos de la cinta**, com a Commodore: llista de blocs, gràfica dels polsos amb les llargades de la ROM, extreure i inserir blocs, moure'ls i compactar la cinta.
 
+### Cintes com a so (.wav i .flac)
+- **Eines → Desa la cinta com a so**: una cinta de Commodore (.tap, o un disc o un .t64, que primer es passa a cinta per al C64, el VIC-20 o el C16/Plus/4, en PAL o NTSC), de Spectrum (.tap, .tzx) o d'Amstrad CPC (.cdt) es desa com a enregistrament WAV o FLAC, a 22.050, 44.100, 48.000 o 96.000 mostres per segon.
+  - Es generen tots els blocs TZX que fan so: estàndard, turbo, to pur, seqüències de polsos, dades pures, enregistrament directe, CSW, dades generalitzades, pauses i bucles.
+- **Eines → Llegeix una cinta d'un enregistrament de so**: un WAV (PCM de 8, 16, 24 o 32 bits, o de coma flotant, en mono o estèreo) o un FLAC es converteix en cinta:
+  - **Commodore** (C64, VIC-20, C16/Plus/4): cada ona es desa tal com és en un .tap, i així també es conserven els carregadors turbo; DIM hi troba després els arxius. Si l'enregistrament té la polaritat invertida, ho detecta sol.
+  - **Spectrum** (.tzx) i **Amstrad CPC** (.cdt): els blocs amb to pilot, sincronia i dades es llegeixen com a blocs estàndard o turbo, amb les durades mesurades, i se'n comproven la suma de verificació (Spectrum) o el CRC de cada segment (CPC). El so que no és un bloc estàndard es pot conservar tal com és (com a seqüències de polsos), perquè no es perdi cap carregador especial.
+  - La lectura s'adapta al volum de l'enregistrament i aguanta soroll, filtres, polaritat invertida i diferències de velocitat d'un 4 %.
+- El FLAC el llegeix i l'escriu DIM mateix (sense cap biblioteca externa): tots els tipus de FLAC, amb qualsevol nombre de bits i de canals.
+
 ### CD, DVD i Blu-ray (.iso, .bin/.cue)
 - **Imatges de qualsevol mida** (CD, DVD, Blu-ray, Ultra HD Blu-ray): no es carreguen a la memòria, es llegeixen de l'arxiu a mesura que cal.
 - **Sistemes d'arxius:** ISO 9660 (arxius de més de 4 GB inclosos), Joliet, Rock Ridge (noms, enllaços i permisos), El Torito (arrencada) i UDF de la 1.02 a la 2.60 (amb les particions de metadades del Blu-ray, les virtuals dels CD-R i les de reserva dels regravables).

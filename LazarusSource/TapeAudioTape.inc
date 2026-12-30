@@ -1,0 +1,935 @@
+{===============================================================================
+ Tapes into sound
+===============================================================================}
+type
+ TSpanOut = record
+  S: TTapeSpans;
+  N: Integer;
+ end;
+
+procedure SPAdd(var O: TSpanOut;lvl: TTapeLevel;len: Double);
+begin
+ if len<=0 then exit;
+ //Joined to the last one if it is the same level
+ if(O.N>0)and(O.S[O.N-1].Level=lvl)then
+ begin
+  O.S[O.N-1].Len:=O.S[O.N-1].Len+len;
+  exit;
+ end;
+ if O.N>=Length(O.S) then SetLength(O.S,O.N*2+65536);
+ O.S[O.N].Level:=lvl;
+ O.S[O.N].Len:=len;
+ inc(O.N);
+end;
+
+//Machine clock of a Commodore .tap
+function CBMClock(platform: Byte;ntsc: Boolean): Double;
+begin
+ case platform of
+  1: if ntsc then Result:=1022727 else Result:=1108405;
+  2: if ntsc then Result:=894886  else Result:=886724;
+ else if ntsc then Result:=1022730 else Result:=985248;
+ end;
+end;
+
+{-------------------------------------------------------------------------------
+A Commodore .tap: each value is a whole wave (version 2: a half wave). Long
+values (over 20 ms) are gaps: silence.
+-------------------------------------------------------------------------------}
+function TapeSpansCBM(const tap: TAudioBytes;var clock: Double): TTapeSpans;
+var
+ O   : TSpanOut;
+ p   : Integer;
+ v   : Byte;
+ c   : Cardinal;
+ gap : Double;
+ half: Boolean=True;
+ function One: Cardinal;
+ begin
+  Result:=tap[p];
+  inc(p);
+  if Result<>0 then Result:=Result*8
+  else
+   if(v>=1)and(p+3<=Length(tap))then
+   begin
+    Result:=tap[p]+tap[p+1]shl 8+tap[p+2]shl 16;
+    inc(p,3);
+   end
+   else Result:=256*8;
+ end;
+begin
+ O.S:=nil; O.N:=0;
+ Result:=nil;
+ clock:=985248;
+ if Length(tap)<$14 then exit;
+ v:=tap[$0C];
+ clock:=CBMClock(tap[$0D],tap[$0E]in[1,2]);
+ gap:=clock*0.02;
+ p:=$14;
+ while p<Length(tap) do
+ begin
+  c:=One;
+  if c>gap then SPAdd(O,tlSilent,c)
+  else
+   if v=2 then
+   begin
+    if half then SPAdd(O,tlHigh,c) else SPAdd(O,tlLow,c);
+    half:=not half;
+   end
+   else
+   begin
+    SPAdd(O,tlHigh,c div 2);
+    SPAdd(O,tlLow,c-c div 2);
+   end;
+ end;
+ SetLength(O.S,O.N);
+ Result:=O.S;
+end;
+
+{-------------------------------------------------------------------------------
+A TZX/CDT (or a Spectrum .tap): every block that makes a sound. Times are
+T-states at 3.5 MHz.
+-------------------------------------------------------------------------------}
+function TapeSpansTZX(const tzx: TAudioBytes;spectrumtap: Boolean): TTapeSpans;
+const
+ Pilot=2168; Sync1=667; Sync2=735; Bit0=855; Bit1=1710;
+var
+ O       : TSpanOut;
+ lvl     : Boolean=False;
+ p,len,k,x,n,size: Integer;
+ id      : Byte;
+ starts  : array of Integer;
+ nb      : Integer;
+ loopat  : Integer=-1;
+ loopn   : Integer=0;
+ b       : Integer;
+ function R16(o: Integer): Cardinal; begin Result:=RdLE(tzx,o,2); end;
+ function R24(o: Integer): Cardinal; begin Result:=RdLE(tzx,o,3); end;
+ function R32(o: Integer): Cardinal; begin Result:=RdLE(tzx,o,4); end;
+ procedure Pulse(d: Double);
+ begin
+  lvl:=not lvl;
+  if lvl then SPAdd(O,tlHigh,d) else SPAdd(O,tlLow,d);
+ end;
+ procedure Hold(d: Double);
+ begin
+  if lvl then SPAdd(O,tlHigh,d) else SPAdd(O,tlLow,d);
+ end;
+ procedure Pause(ms: Cardinal);
+ begin
+  if ms=0 then exit;
+  SPAdd(O,tlSilent,ms*3500.0);
+  lvl:=False;
+ end;
+ procedure DataBits(from,count: Integer;lastbits: Integer;b0,b1: Cardinal);
+ var q,z,nbits: Integer;
+ begin
+  for q:=0 to count-1 do
+  begin
+   nbits:=8;
+   if(q=count-1)and(lastbits in[1..7])then nbits:=lastbits;
+   for z:=7 downto 8-nbits do
+    if from+q<Length(tzx) then
+     if((tzx[from+q]shr z)AND 1)=1 then begin Pulse(b1); Pulse(b1); end
+     else begin Pulse(b0); Pulse(b0); end;
+  end;
+ end;
+ procedure Standard(pilotlen,pilotn,s1,s2,b0,b1: Cardinal;from,count,lastbits: Integer;
+                    pausems: Cardinal);
+ var q: Cardinal;
+ begin
+  for q:=1 to pilotn do Pulse(pilotlen);
+  if s1>0 then Pulse(s1);
+  if s2>0 then Pulse(s2);
+  DataBits(from,count,lastbits,b0,b1);
+  Pause(pausems);
+ end;
+ //Block 0x15: the level of each sample
+ procedure Direct(tps: Cardinal;from,count,lastbits: Integer;pausems: Cardinal);
+ var q,z,nbits: Integer; run: Double; cur,bit: Boolean;
+ begin
+  run:=0;
+  cur:=lvl;
+  for q:=0 to count-1 do
+  begin
+   nbits:=8;
+   if(q=count-1)and(lastbits in[1..7])then nbits:=lastbits;
+   for z:=7 downto 8-nbits do
+   begin
+    bit:=((tzx[from+q]shr z)AND 1)=1;
+    if bit<>cur then
+    begin
+     lvl:=cur; Hold(run);
+     run:=0;
+     cur:=bit;
+    end;
+    run:=run+tps;
+   end;
+  end;
+  lvl:=cur; Hold(run);
+  Pause(pausems);
+ end;
+ //Block 0x18: CSW, pulses in samples (RLE, or RLE packed with zlib)
+ procedure CSW(from,blen: Integer);
+ var
+  rate,comp: Cardinal;
+  pausems  : Cardinal;
+  raw      : TAudioBytes;
+  q        : Integer;
+  v        : Cardinal;
+  scale    : Double;
+  src      : TMemoryStream;
+  ds       : TDecompressionStream;
+  buf      : array[0..65535] of Byte;
+  got      : Integer;
+ begin
+  pausems:=R16(from);
+  rate:=R24(from+2);
+  comp:=tzx[from+5];
+  if rate=0 then exit;
+  scale:=3500000.0/rate;
+  raw:=nil;
+  if comp=2 then
+  begin
+   src:=TMemoryStream.Create;
+   try
+    src.WriteBuffer(tzx[from+10],blen-10);
+    src.Position:=0;
+    ds:=TDecompressionStream.Create(src);
+    try
+     repeat
+      got:=ds.Read(buf,SizeOf(buf));
+      if got>0 then
+      begin
+       SetLength(raw,Length(raw)+got);
+       Move(buf[0],raw[Length(raw)-got],got);
+      end;
+     until got<=0;
+    finally
+     ds.Free;
+    end;
+   except
+    raw:=nil;
+   end;
+   src.Free;
+  end
+  else
+  begin
+   SetLength(raw,blen-10);
+   if Length(raw)>0 then Move(tzx[from+10],raw[0],Length(raw));
+  end;
+  q:=0;
+  while q<Length(raw) do
+  begin
+   v:=raw[q]; inc(q);
+   if v=0 then
+   begin
+    v:=RdLE(raw,q,4);
+    inc(q,4);
+   end;
+   Pulse(v*scale);
+  end;
+  Pause(pausems);
+ end;
+ //Block 0x19: generalised data
+ procedure General(from: Integer);
+ var
+  pausems,totp,totd: Cardinal;
+  npp,asp,npd,asd,nbs,q,z,sym,rep,bitpos: Integer;
+  ptab,dtab,stream: Integer;
+  procedure Symbol(tab,np,s: Integer);
+  var e,f,w: Integer; d: Cardinal;
+  begin
+   e:=tab+s*(1+2*np);
+   f:=tzx[e]AND 3;
+   for w:=0 to np-1 do
+   begin
+    d:=R16(e+1+w*2);
+    if d=0 then break;
+    if w=0 then
+     case f of
+      0: lvl:=not lvl;
+      2: lvl:=False;
+      3: lvl:=True;
+     end
+    else lvl:=not lvl;
+    Hold(d);
+   end;
+  end;
+ begin
+  pausems:=R16(from);
+  totp:=R32(from+2); npp:=tzx[from+6]; asp:=tzx[from+7]; if asp=0 then asp:=256;
+  totd:=R32(from+8); npd:=tzx[from+12]; asd:=tzx[from+13]; if asd=0 then asd:=256;
+  q:=from+14;
+  if totp>0 then
+  begin
+   ptab:=q;
+   inc(q,asp*(1+2*npp));
+   for sym:=0 to Integer(totp)-1 do
+   begin
+    rep:=R16(q+sym*3+1);
+    for z:=1 to rep do Symbol(ptab,npp,tzx[q+sym*3]);
+   end;
+   inc(q,Integer(totp)*3);
+  end;
+  if totd>0 then
+  begin
+   dtab:=q;
+   inc(q,asd*(1+2*npd));
+   stream:=q;
+   nbs:=0;
+   while(1 shl nbs)<asd do inc(nbs);
+   if nbs=0 then nbs:=1;
+   bitpos:=0;
+   for sym:=0 to Integer(totd)-1 do
+   begin
+    rep:=0;
+    for z:=1 to nbs do
+    begin
+     rep:=rep shl 1;
+     if stream+(bitpos shr 3)<Length(tzx) then
+      rep:=rep OR((tzx[stream+(bitpos shr 3)]shr(7-(bitpos AND 7)))AND 1);
+     inc(bitpos);
+    end;
+    if rep<asd then Symbol(dtab,npd,rep);
+   end;
+  end;
+  Pause(pausems);
+ end;
+ //The length of a block
+ function BlockLen(at: Integer): Integer;
+ begin
+  case tzx[at] of
+   $10: Result:=5+R16(at+3);
+   $11: Result:=19+R24(at+16);
+   $12: Result:=5;
+   $13: Result:=2+tzx[at+1]*2;
+   $14: Result:=11+R24(at+8);
+   $15: Result:=9+R24(at+6);
+   $18,$19,$2A,$2B: Result:=5+R32(at+1);
+   $20: Result:=3;
+   $21,$30: Result:=2+tzx[at+1];
+   $22,$25,$27: Result:=1;
+   $23,$24: Result:=3;
+   $26: Result:=3+R16(at+1)*2;
+   $28,$32: Result:=3+R16(at+1);
+   $31: Result:=3+tzx[at+2];
+   $33: Result:=2+tzx[at+1]*3;
+   $35: Result:=21+R32(at+17);
+   $5A: Result:=10;
+  else Result:=5+R32(at+1);
+  end;
+ end;
+begin
+ O.S:=nil; O.N:=0;
+ size:=Length(tzx);
+ if spectrumtap then
+ begin
+  p:=0;
+  while p+2<=size do
+  begin
+   len:=R16(p);
+   if len=0 then begin inc(p,2); continue; end;
+   if(len>0)and(tzx[p+2]<128)then n:=8063 else n:=3223;
+   Standard(Pilot,n,Sync1,Sync2,Bit0,Bit1,p+2,Min(len,size-p-2),8,1000);
+   inc(p,2+len);
+  end;
+  SetLength(O.S,O.N);
+  exit(O.S);
+ end;
+ //Where each block starts (for loops)
+ starts:=nil;
+ nb:=0;
+ p:=10;
+ while p<size do
+ begin
+  SetLength(starts,nb+1);
+  starts[nb]:=p;
+  inc(nb);
+  len:=BlockLen(p);
+  if len<=0 then break;
+  inc(p,len);
+ end;
+ b:=0;
+ while b<nb do
+ begin
+  p:=starts[b];
+  id:=tzx[p];
+  len:=Min(BlockLen(p),size-p);
+  case id of
+   $10: begin
+         x:=R16(p+3);
+         if(x>0)and(p+5<size)and(tzx[p+5]<128)then n:=8063 else n:=3223;
+         Standard(Pilot,n,Sync1,Sync2,Bit0,Bit1,p+5,Min(x,size-p-5),8,R16(p+1));
+        end;
+   $11: Standard(R16(p+1),R16(p+11),R16(p+3),R16(p+5),R16(p+7),R16(p+9),
+                 p+19,Min(R24(p+16),size-p-19),tzx[p+13],R16(p+14));
+   $12: for k:=1 to R16(p+3) do Pulse(R16(p+1));
+   $13: for k:=0 to tzx[p+1]-1 do Pulse(R16(p+2+k*2));
+   $14: begin
+         DataBits(p+11,Min(R24(p+8),size-p-11),tzx[p+5],R16(p+1),R16(p+3));
+         Pause(R16(p+6));
+        end;
+   $15: Direct(R16(p+1),p+9,Min(R24(p+6),size-p-9),tzx[p+5],R16(p+3));
+   $18: CSW(p+5,len-5);
+   $19: General(p+5);
+   $20: Pause(R16(p+1));
+   $24: begin loopat:=b; loopn:=R16(p+1); end;
+   $25: if(loopat>=0)and(loopn>1)then
+        begin
+         dec(loopn);
+         b:=loopat+1;
+         continue;
+        end
+        else loopat:=-1;
+   $2B: if len>=6 then lvl:=tzx[p+5]=1;
+  end;
+  inc(b);
+ end;
+ SetLength(O.S,O.N);
+ Result:=O.S;
+end;
+
+{-------------------------------------------------------------------------------
+The spans as samples. Each sample is the mean level over its time, so that the
+edges fall between samples where they really are.
+-------------------------------------------------------------------------------}
+function SpansToAudio(const S: TTapeSpans;clock: Double;rate: Integer): TAudio;
+const
+ Amp=24000;
+var
+ total,dt,t,spanend,sampend,acc,take: Double;
+ n,k,si: Integer;
+ function Val(l: TTapeLevel): Double;
+ begin
+  case l of tlHigh: Result:=Amp; tlLow: Result:=-Amp; else Result:=0; end;
+ end;
+begin
+ Result.Rate:=rate;
+ Result.Samples:=nil;
+ total:=0;
+ for k:=0 to Length(S)-1 do total:=total+S[k].Len;
+ dt:=clock/rate; //Clock cycles in a sample
+ n:=Ceil(total/dt)+Round(rate*0.5); //(and half a second of silence at the end)
+ SetLength(Result.Samples,n);
+ si:=0;
+ t:=0;
+ if Length(S)>0 then spanend:=S[0].Len else spanend:=0;
+ for k:=0 to n-1 do
+ begin
+  sampend:=(k+1)*dt;
+  acc:=0;
+  while(si<Length(S))and(t<sampend)do
+  begin
+   take:=Min(spanend,sampend)-t;
+   acc:=acc+Val(S[si].Level)*take;
+   t:=t+take;
+   if t>=spanend then
+   begin
+    inc(si);
+    if si<Length(S) then spanend:=spanend+S[si].Len;
+   end;
+  end;
+  if t<sampend then t:=sampend; //(past the end: silence)
+  Result.Samples[k]:=Clamp16(acc/dt);
+ end;
+end;
+
+function IsSpectrumTap(const b: TAudioBytes): Boolean;
+var p,len: Integer;
+begin
+ Result:=False;
+ p:=0;
+ while p+2<=Length(b) do
+ begin
+  len:=b[p]+b[p+1]*256;
+  if len=0 then exit;
+  inc(p,2+len);
+ end;
+ Result:=(p=Length(b))and(p>0);
+end;
+
+function TapeToAudio(const tape: TAudioBytes;rate: Integer;var A: TAudio): Boolean;
+var
+ sig  : String='';
+ i    : Integer;
+ clock: Double;
+ S    : TTapeSpans;
+begin
+ Result:=False;
+ A.Samples:=nil;
+ for i:=0 to Min(11,Length(tape)-1) do sig:=sig+Chr(tape[i]);
+ if(sig='C64-TAPE-RAW')or(sig='C16-TAPE-RAW')then
+ begin
+  S:=TapeSpansCBM(tape,clock);
+ end
+ else
+ if Copy(sig,1,7)='ZXTape!' then
+ begin
+  clock:=3500000;
+  S:=TapeSpansTZX(tape,False);
+ end
+ else
+ if IsSpectrumTap(tape) then
+ begin
+  clock:=3500000;
+  S:=TapeSpansTZX(tape,True);
+ end
+ else exit;
+ if Length(S)=0 then exit;
+ A:=SpansToAudio(S,clock,rate);
+ Result:=Length(A.Samples)>0;
+end;
+
+{===============================================================================
+ Sound into tapes
+===============================================================================}
+type
+ TEdge = record
+  T   : Double;   //Time, in samples (between samples, where it crossed)
+  Up  : Boolean;  //Rising?
+ end;
+ TEdges = array of TEdge;
+
+{-------------------------------------------------------------------------------
+The edges of the signal: the DC is taken away, then a Schmitt trigger whose
+levels are a part of the recent loudness (never below a part of the loudness
+of the whole recording, so that the hiss of the silences gives no edges).
+-------------------------------------------------------------------------------}
+function FindEdges(const A: TAudio): TEdges;
+var
+ n,k,ne : Integer;
+ y,yprev: Double;
+ x,xprev: Double;
+ hpa,env,rel,h,floor: Double;
+ hist   : array[0..32768] of Integer;
+ cnt,lim: Integer;
+ up     : Boolean=False;
+ hp     : array of Single;
+ procedure Add(t: Double;rising: Boolean);
+ begin
+  if ne>=Length(Result) then SetLength(Result,ne*2+65536);
+  Result[ne].T:=t;
+  Result[ne].Up:=rising;
+  inc(ne);
+ end;
+begin
+ Result:=nil;
+ ne:=0;
+ n:=Length(A.Samples);
+ if n<2 then exit;
+ SetLength(hp,n);
+ //High-pass at about 20 Hz
+ hpa:=1/(1+2*Pi*20/A.Rate);
+ y:=0; xprev:=A.Samples[0];
+ for k:=0 to n-1 do
+ begin
+  x:=A.Samples[k];
+  y:=hpa*(y+x-xprev);
+  xprev:=x;
+  hp[k]:=y;
+ end;
+ //Loudness of the whole: the 99th percentile
+ for k:=0 to 32768 do hist[k]:=0;
+ for k:=0 to n-1 do inc(hist[Min(32768,Round(Abs(hp[k])))]);
+ lim:=n div 100;
+ cnt:=0;
+ k:=32768;
+ while(k>0)and(cnt+hist[k]<lim)do begin inc(cnt,hist[k]); dec(k); end;
+ floor:=Max(40,k*0.12);
+ //The trigger
+ env:=0;
+ rel:=Exp(-1/(A.Rate*0.01));
+ yprev:=0;
+ for k:=0 to n-1 do
+ begin
+  y:=hp[k];
+  if Abs(y)>env then env:=Abs(y) else env:=env*rel;
+  h:=Max(env*0.3,floor);
+  if(not up)and(y>h)then
+  begin
+   up:=True;
+   if y<>yprev then Add(k-1+(h-yprev)/(y-yprev),True) else Add(k,True);
+  end
+  else
+  if up and(y<-h)then
+  begin
+   up:=False;
+   if y<>yprev then Add(k-1+(-h-yprev)/(y-yprev),False) else Add(k,False);
+  end;
+  yprev:=y;
+ end;
+ SetLength(Result,ne);
+end;
+
+{-------------------------------------------------------------------------------
+Commodore: the whole waves between falling edges, into a .tap
+-------------------------------------------------------------------------------}
+//How sharp the lengths of the whole waves are, measured from one kind of edge:
+//minus the entropy of their histogram
+function Sharpness(const E: TEdges;up: Boolean;rate: Integer;clock: Double): Double;
+var
+ hist : array[0..255] of Integer;
+ k,first,n,v: Integer;
+ p    : Double;
+begin
+ for k:=0 to 255 do hist[k]:=0;
+ first:=-1;
+ n:=0;
+ for k:=0 to Length(E)-1 do
+  if E[k].Up=up then
+  begin
+   if first>=0 then
+   begin
+    v:=Round((E[k].T-E[first].T)/rate*clock/8);
+    if(v>=1)and(v<=255)then begin inc(hist[v]); inc(n); end;
+   end;
+   first:=k;
+  end;
+ Result:=0;
+ if n=0 then exit;
+ for k:=0 to 255 do
+  if hist[k]>0 then
+  begin
+   p:=hist[k]/n;
+   Result:=Result+p*Ln(p);
+  end;
+end;
+
+function MakeCBMTap(const E: TEdges;rate: Integer;platform: Byte;ntsc: Boolean;
+                    var rep: TAudioReport): TAudioBytes;
+var
+ up   : Boolean;
+ half,prev: Double;
+ O    : TByteOut;
+ clock: Double;
+ k,first: Integer;
+ c    : Cardinal;
+ v    : Byte;
+ sig  : String;
+ procedure One(cyc: Double);
+ var u: Cardinal;
+ begin
+  if cyc<8 then cyc:=8;
+  u:=Round(cyc/8);
+  if(u>=1)and(u<=255)then BOPut(O,u)
+  else
+  begin
+   c:=Min(Round(cyc),$FFFFFF);
+   BOPut(O,0); BOPut24(O,c);
+  end;
+  inc(rep.Blocks);
+ end;
+begin
+ O.B:=nil; O.N:=0;
+ clock:=CBMClock(platform,ntsc);
+ if platform=2 then begin sig:='C16-TAPE-RAW'; v:=2; end
+ else begin sig:='C64-TAPE-RAW'; v:=1; end;
+ BOStr(O,sig);
+ BOPut(O,v); BOPut(O,platform); if ntsc then BOPut(O,1) else BOPut(O,0);
+ BOPut(O,0); BOPut32(O,0);
+ if v=2 then
+ begin
+  //Half waves. A gap (over 20 ms) holds the last half wave before the silence
+  //too, as the signal only has an edge again when the sound comes back: that
+  //half is given the length of the one before it, so the halves stay in pairs.
+  for k:=1 to Length(E)-1 do
+  begin
+   half:=(E[k].T-E[k-1].T)/rate*clock;
+   if(half>clock*0.02)and(k>=2)then
+   begin
+    prev:=(E[k-1].T-E[k-2].T)/rate*clock;
+    if prev<clock*0.02 then
+    begin
+     //The last half wave, then the gap as a pair of halves (as Commodore .tap
+     //files keep it)
+     One(prev);
+     half:=half-prev;
+     One(half/2);
+     half:=half-half/2;
+    end;
+   end;
+   One(half);
+  end;
+ end
+ else
+ begin
+  //Whole waves start at the rising or at the falling edges, depending on how
+  //the recording was wired: the right ones give clean lengths (the others mix
+  //the halves of two waves), so the sharper set is taken
+  if Sharpness(E,True,rate,clock)>=Sharpness(E,False,rate,clock) then up:=True
+  else up:=False;
+  first:=-1;
+  for k:=0 to Length(E)-1 do
+   if E[k].Up=up then
+   begin
+    if first>=0 then One((E[k].T-E[first].T)/rate*clock);
+    first:=k;
+   end;
+ end;
+ //Data size
+ c:=O.N-$14;
+ O.B[$10]:=c AND $FF; O.B[$11]:=(c shr 8)AND $FF;
+ O.B[$12]:=(c shr 16)AND $FF; O.B[$13]:=(c shr 24)AND $FF;
+ SetLength(O.B,O.N);
+ Result:=O.B;
+end;
+
+//CRC of the CPC firmware (CCITT, from $FFFF, inverted)
+function CPCSegCRC(const d: TAudioBytes;from,len: Integer): Word;
+var i,k: Integer; c: Word;
+begin
+ c:=$FFFF;
+ for i:=from to from+len-1 do
+ begin
+  c:=c XOR(Word(d[i])shl 8);
+  for k:=1 to 8 do
+   if(c AND $8000)<>0 then c:=Word((c shl 1)XOR $1021) else c:=Word(c shl 1);
+ end;
+ Result:=c XOR $FFFF;
+end;
+
+{-------------------------------------------------------------------------------
+Spectrum and CPC: pilot, sync and data blocks into TZX blocks
+-------------------------------------------------------------------------------}
+function MakeTZX(const E: TEdges;rate,total: Integer;cpc,keepraw: Boolean;
+                 var rep: TAudioReport): TAudioBytes;
+const
+ TS = 3500000.0;
+var
+ O        : TByteOut;
+ D        : array of Double;   //Half waves, in T-states
+ nd,i,j,k,cnt,rawfrom: Integer;
+ mean,sum : Double;
+ s1,s2    : Double;
+ thr,a0,a1: Double;
+ n0,n1    : Integer;
+ bits     : array of Byte;
+ nbits    : Integer;
+ data     : TAudioBytes;
+ nbytes,lastbits,pausems,x: Integer;
+ ok       : Boolean;
+ h0,h1    : Double;
+ tailpause: Double;
+ b0,b1    : Boolean;
+ info     : String;
+ procedure RawOut(from,upto: Integer);
+ var q,c,start: Integer; v: Double; anyp: Boolean;
+ begin
+  if(not keepraw)or(upto-from<16)then
+  begin
+   //Only its silences count, as pauses
+   v:=0;
+   for q:=from to upto-1 do if D[q]>TS*0.05 then v:=v+D[q];
+   if v>0 then
+   begin
+    BOPut(O,$20); BOPut16(O,Min(65535,Round(v/3500)));
+   end;
+   exit;
+  end;
+  inc(rep.Raw);
+  q:=from;
+  while q<upto do
+  begin
+   if D[q]>TS*0.05 then //Silence: a pause
+   begin
+    BOPut(O,$20); BOPut16(O,Min(65535,Round(D[q]/3500)));
+    inc(q);
+    continue;
+   end;
+   //Up to 255 pulses of no more than 65535 T-states
+   start:=O.N;
+   BOPut(O,$13); BOPut(O,0);
+   c:=0;
+   anyp:=False;
+   while(q<upto)and(c<255)and(D[q]<=TS*0.05)do
+   begin
+    BOPut16(O,Min(65535,Max(1,Round(D[q]))));
+    inc(c);
+    inc(q);
+    anyp:=True;
+   end;
+   O.B[start+1]:=c;
+   if not anyp then O.N:=start;
+  end;
+ end;
+ function Near(v,ref,tol: Double): Boolean;
+ begin
+  Result:=Abs(v-ref)<=ref*tol;
+ end;
+begin
+ O.B:=nil; O.N:=0;
+ BOStr(O,'ZXTape!'); BOPut(O,$1A); BOPut(O,1); BOPut(O,20);
+ info:='Disc Image Manager: from a sound recording';
+ BOPut(O,$30); BOPut(O,Length(info)); BOStr(O,info);
+ //Half waves
+ //(and from the last edge to the end of the recording: the last half wave)
+ nd:=Length(E);
+ if nd<2 then begin SetLength(O.B,O.N); exit(O.B); end;
+ SetLength(D,nd);
+ for i:=0 to nd-2 do D[i]:=(E[i+1].T-E[i].T)/rate*TS;
+ D[nd-1]:=Max(0,(total-E[nd-1].T))/rate*TS;
+ i:=0;
+ rawfrom:=0;
+ while i<nd do
+ begin
+  //A pilot tone: a long run of equal half waves
+  ok:=False;
+  if(D[i]>=500)and(D[i]<=4000)then
+  begin
+   mean:=D[i];
+   sum:=0;
+   cnt:=0;
+   j:=i;
+   while(j<nd)and(Abs(D[j]-mean)<=mean*0.15)do
+   begin
+    sum:=sum+D[j];
+    inc(cnt);
+    mean:=sum/cnt;
+    inc(j);
+   end;
+   ok:=cnt>=200;
+  end;
+  if not ok then begin inc(i); continue; end;
+  //Then two short half waves: the sync
+  if j+2>nd then break;
+  s1:=D[j]; s2:=D[j+1];
+  if(s1>=mean*0.85)or(s2>=mean*0.85)then begin i:=j; continue; end;
+  //Then the data: pairs of equal half waves, short (0) or long (1)
+  k:=j+2;
+  thr:=mean*0.6;
+  a0:=0; a1:=0; n0:=0; n1:=0;
+  bits:=nil;
+  SetLength(bits,(nd-k)div 2+1);
+  nbits:=0;
+  tailpause:=-1;
+  while k+1<nd do
+  begin
+   h0:=D[k]; h1:=D[k+1];
+   //The last half wave of the block runs into the pause after it (there is no
+   //edge until the next sound): it is given the length of the first half
+   if(h1>mean*2.5)and(h0<=mean*2.5)and(h0>=mean*0.2)then
+   begin
+    tailpause:=h1-h0;
+    h1:=h0;
+   end;
+   b0:=h0>thr; b1:=h1>thr;
+   if b0<>b1 then break;
+   if(Abs(h0-h1)>Max(h0,h1)*0.45)then break;
+   if b0 then
+   begin
+    if(n1>4)and(h0>a1/n1*1.6)then break;
+    a1:=a1+h0+h1; inc(n1,2);
+   end
+   else
+   begin
+    if(n0>4)and(h0<a0/n0*0.45)then break;
+    if h0<mean*0.2 then break;
+    a0:=a0+h0+h1; inc(n0,2);
+   end;
+   if(n0>=8)and(n1>=8)then thr:=(a0/n0+a1/n1)/2;
+   if h0>mean*2.5 then break;
+   bits[nbits]:=Ord(b0);
+   inc(nbits);
+   inc(k,2);
+   if tailpause>=0 then break;
+  end;
+  if nbits<8 then begin i:=j; continue; end;
+  //The sound before it that was not a block
+  RawOut(rawfrom,i);
+  //The bytes
+  nbytes:=(nbits+7)div 8;
+  lastbits:=nbits mod 8;
+  if lastbits=0 then lastbits:=8;
+  SetLength(data,nbytes);
+  for x:=0 to nbytes-1 do data[x]:=0;
+  for x:=0 to nbits-1 do
+   if bits[x]=1 then data[x div 8]:=data[x div 8]OR(1 shl(7-(x mod 8)));
+  if n0>0 then a0:=a0/n0 else a0:=thr/1.5;
+  if n1>0 then a1:=a1/n1 else a1:=thr*1.5;
+  //The pause after it (a long half wave), if there is one
+  pausems:=0;
+  if tailpause>=0 then pausems:=Min(65535,Round(tailpause/3500))
+  else
+  if(k<nd)and(D[k]>TS*0.002)then
+  begin
+   pausems:=Min(65535,Round(D[k]/3500));
+   inc(k);
+  end;
+  //Checksums
+  if cpc then
+  begin
+   //Sync byte, then 256 byte segments each with its CRC
+   x:=1;
+   while x+258<=nbytes do
+   begin
+    if CPCSegCRC(data,x,256)<>(data[x+256]shl 8 OR data[x+257]) then
+    begin
+     inc(rep.BadSums);
+     break;
+    end;
+    inc(x,258);
+   end;
+  end
+  else
+  begin
+   b0:=False;
+   h0:=0;
+   x:=0;
+   for cnt:=0 to nbytes-1 do x:=x XOR data[cnt];
+   if(x<>0)or(lastbits<>8)then inc(rep.BadSums);
+  end;
+  inc(rep.Blocks);
+  //A standard Spectrum block, or a turbo block with the timings measured
+  if(not cpc)and(lastbits=8)and Near(mean,2168,0.08)and Near(a0,855,0.12)
+  and Near(a1,1710,0.12)then
+  begin
+   BOPut(O,$10); BOPut16(O,Max(pausems,1)); BOPut16(O,nbytes);
+  end
+  else
+  begin
+   BOPut(O,$11);
+   BOPut16(O,Round(mean)); BOPut16(O,Round(s1)); BOPut16(O,Round(s2));
+   BOPut16(O,Round(a0)); BOPut16(O,Round(a1));
+   BOPut16(O,Min(65535,j-i)); BOPut(O,lastbits); BOPut16(O,pausems);
+   BOPut24(O,nbytes);
+  end;
+  for x:=0 to nbytes-1 do BOPut(O,data[x]);
+  i:=k;
+  rawfrom:=k;
+ end;
+ RawOut(rawfrom,nd);
+ SetLength(O.B,O.N);
+ Result:=O.B;
+end;
+
+function AudioToTape(const A: TAudio;target: TAudioTarget;ntsc,keepraw: Boolean;
+                     var tape: TAudioBytes;var rep: TAudioReport): Boolean;
+var E: TEdges;
+begin
+ rep.Blocks:=0; rep.BadSums:=0; rep.Raw:=0;
+ rep.Seconds:=0;
+ tape:=nil;
+ Result:=False;
+ if A.Rate<=0 then exit;
+ rep.Seconds:=Length(A.Samples)/A.Rate;
+ E:=FindEdges(A);
+ if Length(E)<16 then exit;
+ case target of
+  atC64   : tape:=MakeCBMTap(E,A.Rate,0,ntsc,rep);
+  atVIC20 : tape:=MakeCBMTap(E,A.Rate,1,ntsc,rep);
+  atC16   : tape:=MakeCBMTap(E,A.Rate,2,ntsc,rep);
+  atSpectrum: tape:=MakeTZX(E,A.Rate,Length(A.Samples),False,keepraw,rep);
+  atCPC   : tape:=MakeTZX(E,A.Rate,Length(A.Samples),True,keepraw,rep);
+ end;
+ Result:=Length(tape)>0;
+end;
+
+function AudioTargetExt(target: TAudioTarget): String;
+begin
+ case target of
+  atSpectrum: Result:='.tzx';
+  atCPC     : Result:='.cdt';
+ else Result:='.tap';
+ end;
+end;
