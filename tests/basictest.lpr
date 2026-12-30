@@ -1,5 +1,5 @@
 { Lists a BASIC program as DIM's file viewer does.
-  basictest <file> <cbm2|cbm35|cbm7|spectrum|cpc|msx|gw|dragon|coco>
+  basictest <file> <cbm2|cbm35|cbm7|spectrum|cpc|msx|gw|dragon|coco> [shifted]
   basictest <image> guess <path in the image>    (the dialect DIM would pick) }
 program basictest;
 {$MODE objFPC}{$H+}
@@ -27,6 +27,6 @@ begin
   for d:=Low(TBasicDialect) to High(TBasicDialect) do
    if LowerCase(StringReplace(Copy(GetEnumName(TypeInfo(TBasicDialect),Ord(d)),3,20),'CBM','cbm',[]))=ParamStr(2) then break;
  end;
- if not ListBasic(b,d,L) then begin writeln('not a ',BasicDialectNames[d],' program'); halt(1); end;
+ if not ListBasic(b,d,L,ParamStr(3)='shifted') then begin writeln('not a ',BasicDialectNames[d],' program'); halt(1); end;
  for k:=0 to High(L) do writeln(BasicLineText(L[k]));
 end.

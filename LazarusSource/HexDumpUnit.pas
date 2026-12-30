@@ -129,7 +129,9 @@ type
 {$IFNDEF DIMCONSOLE}
   cbDialect       : TComboBox;
   btnSaveListing  : TButton;
+  cbShifted       : TCheckBox;
   procedure DialectChange(Sender: TObject);
+  procedure ShiftedChange(Sender: TObject);
 {$ENDIF}
  public
   buffer          : TDIByteArray;
@@ -1056,6 +1058,7 @@ begin
    begin
     cbDialect.Visible:=False;
     btnSaveListing.Visible:=False;
+    cbShifted.Visible:=False;
    end;
    //Change the colour
    BasicOutput.Color:=$FF0000;
@@ -1135,6 +1138,7 @@ var
  L     : TBasicLines;
  i,k   : Integer;
  html,t: String;
+ shifted: Boolean;
  {$IFNDEF DIMCONSOLE}
  fs    : TStringStream;
  dd    : TBasicDialect;
@@ -1152,7 +1156,20 @@ const
   Result:=StringReplace(Result,' ','&nbsp;',[rfReplaceAll]);
  end;
 begin
- Result:=ListBasic(buffer,d,L);
+ {$IFNDEF DIMCONSOLE}
+ //Commodore: in the set with lower case, if the program switches to it or it is
+ //the one chosen in the View menu (then as the box is ticked)
+ if IsCBMDialect(d) then
+ begin
+  if not IsCBMDialect(BasicDialect)or(cbShifted=nil)then
+   shifted:=PetShifted or CBMShiftedProgram(buffer)
+  else shifted:=cbShifted.Checked;
+ end
+ else shifted:=False;
+ {$ELSE}
+ shifted:=PetShifted;
+ {$ENDIF}
+ Result:=ListBasic(buffer,d,L,shifted);
  if not Result then exit;
  BasicTxtOutput.Clear;
  for i:=0 to High(L) do BasicTxtOutput.Add(BasicLineText(L[i]));
@@ -1232,6 +1249,17 @@ begin
    btnSaveListing.BorderSpacing.Left:=12;
    btnSaveListing.Anchors:=[akLeft,akTop];
    btnSaveListing.OnClick:=@btnSaveBasicClick;
+   //Commodore: the other set of characters (lower and upper case)
+   cbShifted:=TCheckBox.Create(Self);
+   cbShifted.Parent:=btnSaveBasic.Parent;
+   cbShifted.Caption:=_T('Lower case (shifted set)');
+   cbShifted.AutoSize:=True;
+   cbShifted.AnchorSideLeft.Control:=btnSaveListing;
+   cbShifted.AnchorSideLeft.Side:=asrRight;
+   cbShifted.AnchorSideTop.Control:=btnSaveBasic;
+   cbShifted.AnchorSideTop.Side:=asrCenter;
+   cbShifted.BorderSpacing.Left:=12;
+   cbShifted.Anchors:=[akLeft,akTop];
    btnSaveBasic.Hint:=_T('Save as Text File');
    btnSaveBasic.ShowHint:=True;
    //Room for the controls (they are taller on some systems)
@@ -1241,6 +1269,10 @@ begin
   cbDialect.ItemIndex:=Ord(d)-1;
   cbDialect.Visible:=True;
   btnSaveListing.Visible:=True;
+  cbShifted.OnChange:=nil;
+  cbShifted.Checked:=shifted;
+  cbShifted.OnChange:=@ShiftedChange;
+  cbShifted.Visible:=IsCBMDialect(d);
   BasicDialect:=d;
   BasicViewer.TabVisible:=True;
   PageControl.ActivePage:=BasicViewer;
@@ -1252,6 +1284,11 @@ begin
 end;
 
 {$IFNDEF DIMCONSOLE}
+procedure THexDumpForm.ShiftedChange(Sender: TObject);
+begin
+ ShowListing(BasicDialect);
+end;
+
 procedure THexDumpForm.DialectChange(Sender: TObject);
 var d: TBasicDialect;
 begin
