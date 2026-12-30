@@ -1902,6 +1902,7 @@ begin
 end;
 {$ENDIF}
 
+{$IFNDEF DIMCONSOLE}
 {------------------------------------------------------------------------------}
 //Open an image passed on the command line (for example, when an image is
 //dropped on the program's icon in Windows, or opened with it)
@@ -1968,6 +1969,8 @@ begin
  for c:=0 to Length(Image.Disc[d].Entries)-1 do
   DownLoadFile(d,c,Result);
 end;
+
+{$ENDIF}
 
 {------------------------------------------------------------------------------}
 //Create an Image filename
@@ -7780,13 +7783,16 @@ begin
     {$IFNDEF DIMCONSOLE}if Fguiopen then ShowNewImage(Image.Filename);{$ENDIF}
     HasChanged:=True;
    end;
-  //Sort the files first, if asked to, so they go back in that order
+  //Sort the files first, if asked to, so they go back in that order (a choice of
+  //the menu: not in the console)
+  {$IFNDEF DIMCONSOLE}
   if(DefragSort>=0)and(Image.MajorFormatNumber=diDOSPlus)then
    if Image.SortDOSDirectories(DefragSort div 2,Odd(DefragSort)) then
    begin
-    {$IFNDEF DIMCONSOLE}if Fguiopen then ShowNewImage(Image.Filename);{$ENDIF}
+    if Fguiopen then ShowNewImage(Image.Filename);
     HasChanged:=True;
    end;
+  {$ENDIF}
   //Create a new image, with the same shape as the original
   oldscan:=Image.ScanSubDirs;
   olddos :=Image.OpenDOSPartitions;

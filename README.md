@@ -7,6 +7,17 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 - **Versió:** 1.6.*número de compilació* (per exemple, 1.6.74), per distingir-la de l'original. La finestra "Quant a" conserva el crèdit de l'autor original i hi afegeix "JIMSOFT i Claude".
 - **Descàrregues:** a l'apartat [Releases](../../releases). Cada versió s'anomena `build-N`.
 - **Linux:** a cada release hi ha un paquet `.deb` per a Ubuntu, Linux Mint, Debian i semblants (`sudo apt install ./discimagemanager_1.6.N_amd64.deb`, que afegeix el programa al menú d'aplicacions) i un `.tar.gz` amb el programa sol. Funciona a Ubuntu 22.04, Debian 12, Mint 21 i posteriors. Per fer sonar les cintes cal `paplay` (pulseaudio-utils) o `aplay` (alsa-utils).
+- **Línia d'ordres (DIMConsole):** a cada release també hi ha `DIMConsole` (al zip de Windows, en un zip a part per a macOS, i al `.deb` com a `dimconsole`). Converteix imatges sense obrir la finestra, amb les mateixes conversions que «Desa la imatge com a»:
+  ```
+  DIMConsole convert joc.tap joc.t64
+  DIMConsole convert joc.tap joc.d64
+  DIMConsole convert joc.d64 joc.tap --machine vic20 --ntsc
+  DIMConsole convert gravacio.flac joc.d64 --machine vic20
+  DIMConsole convert joc.tzx joc.flac.xz
+  DIMConsole list joc.t64
+  DIMConsole help
+  ```
+  Commodore (.d64, .d71, .d81, .t64, .tap, .g64), Spectrum/Amstrad (.dsk, .tap, .tzx, .cdt), Dragon (.vdk, .dsk), disquets a ImageDisk/CFI, i cintes cap a so (.wav, .flac, .wav.xz, .flac.xz) i a l'inrevés. Una conversió impossible es rebutja amb codi de sortida 1. Sense paràmetres, continua sent l'intèrpret d'ordres de sempre.
 
 ## Canvis propis d'aquest fork
 

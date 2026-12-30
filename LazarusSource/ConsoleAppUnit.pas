@@ -282,7 +282,17 @@ procedure TConsoleApp.ReadInput(var input: String);
 var
  B: Byte=0;
 begin
- if not ScriptOpen then ReadLn(input)
+ //(nothing more to read, as at the end of a pipe: the console ends, as there
+ //is no one to answer it any more)
+ if not ScriptOpen then
+ begin
+  if EOF(System.Input) then
+  begin
+   WriteLn;
+   Halt(0);
+  end;
+  ReadLn(input);
+ end
  else
  begin //Or from the file
   input:='';
