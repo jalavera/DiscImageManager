@@ -39,7 +39,7 @@ type
  end;
  TTapeSpans = array of TTapeSpan;
  //What sound is turned into
- TAudioTarget = (atC64,atVIC20,atC16,atSpectrum,atCPC);
+ TAudioTarget = (atC64,atVIC20,atC16,atSpectrum,atCPC,atAcorn);
  //What was found in the sound
  TAudioReport = record
   Blocks  : Integer; //Blocks recognised (Spectrum/CPC), or pulses (Commodore)

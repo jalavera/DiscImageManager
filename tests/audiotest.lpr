@@ -6,6 +6,7 @@ program audiotest;
   audiotest compare <tape> <in.wav|in.flac> <target> [ntsc]
      (the recording read into a tape must hold the same files as the tape)
   audiotest merge <spectrum|cpc> <out> <in1> <in2> ...   (recordings combined)
+  audiotest mkuef <out.uef>   (an Acorn tape with four files, made by DIM)
   audiotest roundtrip <tape> <c64|vic20|c16|spectrum|cpc> <dir> [ntsc]
      (the tape as WAV and as FLAC, both read back: the files must be the same)}
 {$MODE objFPC}{$H+}
@@ -38,10 +39,31 @@ begin
  end;
 end;
 
+procedure MakeUEFTape(const fn: String);
+const sizes: array[0..3] of Integer=(10,256,700,5000);
+var d: TDiscImage; E: TDirEntry; buf: TDIByteArray; i,k: Integer;
+begin
+ d:=TDiscImage.Create;
+ d.FormatFDD(diAcornUEF,0,0);
+ for k:=0 to 3 do
+ begin
+  buf:=nil;
+  SetLength(buf,sizes[k]);
+  for i:=0 to sizes[k]-1 do buf[i]:=(i*7+k*13)AND $FF;
+  FillChar(E,SizeOf(E),0);
+  E.Filename:='FILE'+IntToStr(k);
+  E.Parent:=d.Disc[0].Directory;
+  E.LoadAddr:=$1900+k; E.ExecAddr:=$8023; E.Length:=sizes[k];
+  d.WriteFile(E,buf);
+ end;
+ if not d.SaveToFile(fn) then begin writeln('FAIL cannot save ',fn); halt(1); end;
+ d.Free;
+end;
+
 function Target(const s: String): TAudioTarget;
 begin
  case s of 'vic20': Result:=atVIC20; 'c16': Result:=atC16; 'spectrum': Result:=atSpectrum;
-  'cpc': Result:=atCPC; else Result:=atC64; end;
+  'cpc': Result:=atCPC; 'acorn': Result:=atAcorn; else Result:=atC64; end;
 end;
 
 begin
@@ -111,6 +133,15 @@ begin
   b:=MergeTZX(many,t=atCPC,fixed,still);
   F:=TFileStream.Create(ParamStr(3),fmCreate); F.WriteBuffer(b[0],Length(b)); F.Free;
   writeln('fixed ',fixed,' still bad ',still);
+ end
+ else if ParamStr(1)='same' then
+ begin
+  //Do two tapes hold the same files? (the second may have any extension)
+  if Listing(ParamStr(2))=Listing(ParamStr(3)) then halt(0) else halt(1);
+ end
+ else if ParamStr(1)='mkuef' then
+ begin
+  MakeUEFTape(ParamStr(2));
  end
  else if ParamStr(1)='copy' then
  begin

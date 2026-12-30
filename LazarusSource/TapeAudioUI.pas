@@ -70,13 +70,14 @@ procedure TAudioForm.TargetChange(Sender: TObject);
 begin
  if rgTarget=nil then exit;
  if rgVideo<>nil then rgVideo.Enabled:=rgTarget.ItemIndex<=2;
- if cbRaw<>nil then cbRaw.Enabled:=rgTarget.ItemIndex>=3;
+ if cbRaw<>nil then cbRaw.Enabled:=rgTarget.ItemIndex in[3,4];
 end;
 
 function IsTapeImage(Image: TDiscImage): Boolean;
 begin
  Result:=((Image.MajorFormatNumber=diCommodore)and(Image.MinorFormatNumber=6))
-       or((Image.MajorFormatNumber=diSinclair)and(Image.MinorFormatNumber in[2,3,4]));
+       or((Image.MajorFormatNumber=diSinclair)and(Image.MinorFormatNumber in[2,3,4]))
+       or(Image.MajorFormatNumber=diAcornUEF);
 end;
 
 function TapeAudioCanExport(Image: TDiscImage): Boolean;
@@ -333,22 +334,23 @@ begin
   F.SetBounds(0,0,460,300);
   y:=12;
   F.rgTarget:=TRadioGroup.Create(F); F.rgTarget.Parent:=F;
-  F.rgTarget.SetBounds(12,y,220,150);
+  F.rgTarget.SetBounds(12,y,250,172);
   F.rgTarget.Caption:=_T('Machine');
   F.rgTarget.Items.Add('Commodore 64 (.tap)');
   F.rgTarget.Items.Add('VIC-20 (.tap)');
   F.rgTarget.Items.Add('C16 / Plus/4 (.tap)');
   F.rgTarget.Items.Add('ZX Spectrum (.tzx)');
   F.rgTarget.Items.Add('Amstrad CPC (.cdt)');
+  F.rgTarget.Items.Add('Acorn BBC Micro / Electron (.uef)');
   F.rgTarget.ItemIndex:=0;
   F.rgTarget.OnClick:=@F.TargetChange;
   F.rgVideo:=TRadioGroup.Create(F); F.rgVideo.Parent:=F;
-  F.rgVideo.SetBounds(242,y,200,80);
+  F.rgVideo.SetBounds(272,y,170,80);
   F.rgVideo.Caption:=_T('Video');
   F.rgVideo.Items.Add('PAL');
   F.rgVideo.Items.Add('NTSC');
   F.rgVideo.ItemIndex:=0;
-  inc(y,160);
+  inc(y,182);
   F.cbRaw:=TCheckBox.Create(F); F.cbRaw.Parent:=F;
   F.cbRaw.SetBounds(12,y,430,22);
   F.cbRaw.Caption:=_T('Keep the sound that is not a standard block (turbo loaders)');
@@ -406,6 +408,20 @@ begin
     tape:=MergeTZX(tapes,target=atCPC,fixed,still);
    end
    else
+   if target=atAcorn then
+   begin
+    //Acorn: the recording with the fewest damaged blocks
+    bestlost:=MaxInt;
+    for i:=0 to Length(tapes)-1 do
+    begin
+     if not AudioLoad(srcs[i],A,err) then continue;
+     AudioToTape(A,target,ntsc,keep,tape,rep);
+     if rep.BadSums<bestlost then begin bestlost:=rep.BadSums; best:=i; end;
+    end;
+    tape:=tapes[best];
+    still:=bestlost;
+   end
+   else
    begin
     //Commodore: the recording with the fewest blocks that could not be read
     bestlost:=MaxInt;
@@ -450,6 +466,12 @@ begin
  srcs.Free;
  if target in[atC64,atVIC20,atC16] then
   msg:=Format(_T('%d pulses have been read from %.0f seconds of sound.'),[rep.Blocks,rep.Seconds])
+ else if target=atAcorn then
+ begin
+  msg:=Format(_T('%d blocks have been read from %.0f seconds of sound.'),[rep.Blocks,rep.Seconds]);
+  if rep.BadSums>0 then
+   msg:=msg+' '+Format(_T('%d of them have a wrong checksum: those parts of the recording are damaged.'),[rep.BadSums]);
+ end
  else
  begin
   msg:=Format(_T('%d blocks have been read from %.0f seconds of sound.'),[rep.Blocks,rep.Seconds]);

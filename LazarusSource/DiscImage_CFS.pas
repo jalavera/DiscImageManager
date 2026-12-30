@@ -53,8 +53,12 @@ var
  crcok    : Boolean=False;
 begin
  FDisc:=nil;
- //Set up the TDisc structure for return
+ //Set up the TDisc structure for return (FormatCFS clears the partition,
+ //and with it the size of the data: keep it)
+ blocklen:=FPartitions[0].TotalSize;
  FormatCFS;
+ FPartitions[0].TotalSize:=blocklen;
+ blocklen:=0;
 { SetLength(Result,1);
  ResetDir(Result[0]);
  //Set the root directory name

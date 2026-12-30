@@ -435,6 +435,155 @@ begin
  end;
 end;
 
+{===============================================================================
+ Acorn tapes (BBC Micro, Electron): UEF
+===============================================================================}
+
+//A gzip file unpacked (UEF files are often packed)
+function Gunzip(const b: TAudioBytes): TAudioBytes;
+var
+ p,flags,got: Integer;
+ src: TMemoryStream;
+ ds : TDecompressionStream;
+ buf: array[0..65535] of Byte;
+begin
+ Result:=nil;
+ if(Length(b)<18)or(b[0]<>$1F)or(b[1]<>$8B)or(b[2]<>8)then exit;
+ flags:=b[3];
+ p:=10;
+ if(flags AND 4)<>0 then p:=p+2+b[p]+b[p+1]*256;            //Extra
+ if(flags AND 8)<>0 then begin while(p<Length(b))and(b[p]<>0)do inc(p); inc(p); end; //Name
+ if(flags AND 16)<>0 then begin while(p<Length(b))and(b[p]<>0)do inc(p); inc(p); end;//Comment
+ if(flags AND 2)<>0 then inc(p,2);                         //Header CRC
+ if p>=Length(b) then exit;
+ src:=TMemoryStream.Create;
+ try
+  src.WriteBuffer(b[p],Length(b)-p);
+  src.Position:=0;
+  ds:=TDecompressionStream.Create(src,True); //(raw deflate)
+  try
+   repeat
+    got:=ds.Read(buf,SizeOf(buf));
+    if got>0 then
+    begin
+     SetLength(Result,Length(Result)+got);
+     Move(buf[0],Result[Length(Result)-got],got);
+    end;
+   until got<=0;
+  finally
+   ds.Free;
+  end;
+ except
+  Result:=nil;
+ end;
+ src.Free;
+end;
+
+function IsUEF(const b: TAudioBytes): Boolean;
+begin
+ Result:=(Length(b)>=12)and(b[0]=Ord('U'))and(b[1]=Ord('E'))and(b[2]=Ord('F'))
+       and(b[3]=Ord(' '))and(b[4]=Ord('F'))and(b[8]=Ord('!'));
+end;
+
+function RdSingle(const b: TAudioBytes;p: Integer): Double;
+var v: Cardinal; f: Single;
+begin
+ v:=RdLE(b,p,4);
+ Move(v,f,4);
+ Result:=f;
+ if IsNan(Result) then Result:=0;
+end;
+
+{-------------------------------------------------------------------------------
+A UEF as sound (times in microseconds): a 0 bit is a cycle at the base
+frequency (1200 Hz), a 1 bit two cycles at twice that; at 300 baud four and
+eight cycles. Bytes are a start bit, the bits (the lowest first), a stop bit.
+-------------------------------------------------------------------------------}
+function TapeSpansUEF(const u: TAudioBytes): TTapeSpans;
+var
+ O       : TSpanOut;
+ p,id,len,k,z,n,nbits,stops,pad: Integer;
+ base    : Double;
+ slow    : Boolean;
+ par     : Char;
+ v       : Cardinal;
+ procedure Cycle(freq: Double);
+ begin
+  SPAdd(O,tlHigh,500000/freq);
+  SPAdd(O,tlLow,500000/freq);
+ end;
+ procedure Bit(one: Boolean);
+ var c: Integer;
+ begin
+  if one then for c:=1 to IfThen(slow,8,2) do Cycle(base*2)
+  else for c:=1 to IfThen(slow,4,1) do Cycle(base);
+ end;
+ procedure Frame(x: Cardinal;bits: Integer;parity: Char;nstop: Integer);
+ var c,ones: Integer;
+ begin
+  Bit(False);
+  ones:=0;
+  for c:=0 to bits-1 do
+  begin
+   Bit(((x shr c)AND 1)=1);
+   if((x shr c)AND 1)=1 then inc(ones);
+  end;
+  if parity='E' then Bit(Odd(ones));
+  if parity='O' then Bit(not Odd(ones));
+  for c:=1 to Abs(nstop) do Bit(True);
+  if nstop<0 then SPAdd(O,tlHigh,500000/(base*2)); //An extra short wave
+ end;
+ procedure Gap(us: Double);
+ begin
+  SPAdd(O,tlSilent,us);
+ end;
+begin
+ O.S:=nil; O.N:=0;
+ base:=1200;
+ slow:=False;
+ p:=12;
+ while p+6<=Length(u) do
+ begin
+  id:=RdLE(u,p,2);
+  len:=RdLE(u,p+2,4);
+  if(len<0)or(p+6+len>Length(u))then len:=Length(u)-p-6;
+  k:=p+6;
+  case id of
+   $0100: for z:=0 to len-1 do Frame(u[k+z],8,'N',1);
+   $0102: begin
+           pad:=u[k];
+           nbits:=(len-1)*8-pad;
+           for z:=0 to nbits-1 do Bit(((u[k+1+z div 8]shr(z mod 8))AND 1)=1);
+          end;
+   $0104: begin
+           nbits:=u[k]; par:=Chr(u[k+1]); stops:=ShortInt(u[k+2]);
+           for z:=3 to len-1 do Frame(u[k+z],nbits,par,stops);
+          end;
+   $0110: for z:=1 to RdLE(u,k,2) do Cycle(base*2);
+   $0111: begin
+           for z:=1 to RdLE(u,k,2) do Cycle(base*2);
+           Frame($AA,8,'N',1);
+           for z:=1 to RdLE(u,k+2,2) do Cycle(base*2);
+          end;
+   $0112: Gap(RdLE(u,k,2)*1000000/(base*2));
+   $0113: if RdSingle(u,k)>0 then base:=RdSingle(u,k);
+   $0114: begin
+           n:=RdLE(u,k,3);
+           for z:=0 to n-1 do
+            if((u[k+5+z div 8]shr(7-z mod 8))AND 1)=1 then Cycle(base*2) else Cycle(base);
+          end;
+   $0116: Gap(RdSingle(u,k)*1000000);
+   $0117: slow:=RdLE(u,k,2)=300;
+  end;
+  if id=0 then; //(information chunks: nothing to hear)
+  v:=0;
+  p:=k+len;
+ end;
+ SetLength(O.S,O.N);
+ Result:=O.S;
+end;
+
+
 function IsSpectrumTap(const b: TAudioBytes): Boolean;
 var p,len: Integer;
 begin
@@ -468,6 +617,18 @@ begin
  begin
   clock:=3500000;
   S:=TapeSpansTZX(tape,False);
+ end
+ else
+ if IsUEF(tape) then
+ begin
+  clock:=1000000;
+  S:=TapeSpansUEF(tape);
+ end
+ else
+ if(Length(tape)>2)and(tape[0]=$1F)and(tape[1]=$8B)and IsUEF(Gunzip(tape))then
+ begin
+  clock:=1000000;
+  S:=TapeSpansUEF(Gunzip(tape));
  end
  else
  if IsSpectrumTap(tape) then
@@ -908,6 +1069,166 @@ begin
  Result:=O.B;
 end;
 
+//CRC of the Acorn cassette filing system (XMODEM: $1021, from 0)
+function CFSCRC(const d: TAudioBytes;from,len: Integer): Word;
+var i,k: Integer; c: Word;
+begin
+ c:=0;
+ for i:=from to from+len-1 do
+ begin
+  c:=c XOR(Word(d[i])shl 8);
+  for k:=1 to 8 do
+   if(c AND $8000)<>0 then c:=Word((c shl 1)XOR $1021) else c:=Word(c shl 1);
+ end;
+ Result:=c;
+end;
+
+{-------------------------------------------------------------------------------
+Acorn: the sound into UEF chunks. Half waves are short (2400 Hz) or long (1200
+Hz); a long pair is a 0, four short ones a 1. Runs of short ones are the
+carrier tone; silences are gaps. The cassette filing system blocks found in the
+bytes are counted, and their CRCs checked.
+-------------------------------------------------------------------------------}
+function MakeUEF(const E: TEdges;rate: Integer;var rep: TAudioReport): TAudioBytes;
+var
+ O      : TByteOut;
+ D      : array of Double; //Half waves, in microseconds
+ nd,i,j,k,run,start,bits,b: Integer;
+ thr,sumS: Double;
+ nS     : Integer;
+ data   : TByteOut;  //Bytes of the data chunk being made
+ all    : TByteOut;  //All the bytes, to look for the blocks
+ info   : String;
+ procedure Chunk(id: Integer;const body: TAudioBytes;len: Integer);
+ var q: Integer;
+ begin
+  BOPut16(O,id); BOPut32(O,len);
+  for q:=0 to len-1 do BOPut(O,body[q]);
+ end;
+ procedure FlushData;
+ begin
+  if data.N=0 then exit;
+  Chunk($0100,data.B,data.N);
+  data.N:=0;
+ end;
+ procedure Tone(halves: Integer);
+ var t: TAudioBytes;
+ begin
+  if halves<2 then exit;
+  FlushData;
+  SetLength(t,2);
+  t[0]:=(halves div 2)AND $FF; t[1]:=((halves div 2)shr 8)AND $FF;
+  Chunk($0110,t,2);
+ end;
+ procedure GapUs(us: Double);
+ var t: TAudioBytes; n: Integer;
+ begin
+  FlushData;
+  n:=Min(65535,Round(us*2400/1000000));
+  if n<1 then exit;
+  SetLength(t,2);
+  t[0]:=n AND $FF; t[1]:=(n shr 8)AND $FF;
+  Chunk($0112,t,2);
+ end;
+ function Short(x: Integer): Boolean;
+ begin
+  Result:=(x<nd)and(D[x]<thr)and(D[x]>thr*0.3);
+ end;
+ function Long(x: Integer): Boolean;
+ begin
+  Result:=(x<nd)and(D[x]>=thr)and(D[x]<thr*2.2);
+ end;
+ //A bit at i: 0 = two long halves, 1 = four short ones; -1 if neither
+ function ReadBit(var x: Integer): Integer;
+ begin
+  Result:=-1;
+  if Long(x)and Long(x+1) then begin inc(x,2); exit(0); end;
+  if Short(x)and Short(x+1)and Short(x+2)and Short(x+3) then begin inc(x,4); exit(1); end;
+ end;
+ procedure CountBlocks;
+ var q,nl,hdr,dl: Integer;
+ begin
+  q:=0;
+  while q<all.N do
+  begin
+   if all.B[q]<>$2A then begin inc(q); continue; end;
+   //Name (up to 10 characters) and its 0
+   nl:=0;
+   while(q+1+nl<all.N)and(all.B[q+1+nl]<>0)and(nl<=10)do inc(nl);
+   if(nl>10)or(q+1+nl+1+17+2>all.N)then begin inc(q); continue; end;
+   hdr:=q+1;
+   dl:=all.B[hdr+nl+1+10]+all.B[hdr+nl+1+11]*256;
+   inc(rep.Blocks);
+   if CFSCRC(all.B,hdr,nl+1+17)<>(all.B[hdr+nl+18]shl 8 OR all.B[hdr+nl+19]) then
+    inc(rep.BadSums)
+   else
+    if(dl>0)and(hdr+nl+20+dl+2<=all.N)then
+     if CFSCRC(all.B,hdr+nl+20,dl)<>(all.B[hdr+nl+20+dl]shl 8 OR all.B[hdr+nl+21+dl]) then
+      inc(rep.BadSums);
+   q:=hdr+nl+20+dl+2;
+  end;
+ end;
+begin
+ O.B:=nil; O.N:=0;
+ data.B:=nil; data.N:=0;
+ all.B:=nil; all.N:=0;
+ BOStr(O,'UEF File!'); BOPut(O,0); BOPut(O,10); BOPut(O,0);
+ info:='Disc Image Manager: from a sound recording';
+ BOPut16(O,0); BOPut32(O,Length(info)+1); BOStr(O,info); BOPut(O,0);
+ nd:=Length(E)-1;
+ if nd<1 then begin SetLength(O.B,O.N); exit(O.B); end;
+ SetLength(D,nd);
+ for i:=0 to nd-1 do D[i]:=(E[i+1].T-E[i].T)/rate*1000000;
+ thr:=312.5; //Between 208 (2400 Hz) and 417 (1200 Hz)
+ i:=0;
+ while i<nd do
+ begin
+  //Silence
+  if D[i]>2500 then begin GapUs(D[i]); inc(i); continue; end;
+  //Carrier: a run of short halves (with the threshold from its length)
+  if Short(i) then
+  begin
+   run:=0; sumS:=0; nS:=0;
+   while Short(i+run) do begin sumS:=sumS+D[i+run]; inc(nS); inc(run); end;
+   if run>=16 then
+   begin
+    thr:=sumS/nS*1.5;
+    //Its last four halves may be the stop bit of a byte that follows: a start
+    //bit (a long pair) right after means bytes
+    Tone(run);
+    inc(i,run);
+    continue;
+   end;
+  end;
+  //Bytes: start bit 0, 8 bits, stop bit 1
+  start:=i;
+  if ReadBit(i)=0 then
+  begin
+   b:=0;
+   bits:=0;
+   for k:=0 to 7 do
+   begin
+    j:=ReadBit(i);
+    if j<0 then break;
+    b:=b OR(j shl k);
+    inc(bits);
+   end;
+   if(bits=8)and(ReadBit(i)=1)then
+   begin
+    BOPut(data,b);
+    BOPut(all,b);
+    continue;
+   end;
+  end;
+  //Neither: noise, or a damaged byte
+  i:=start+1;
+ end;
+ FlushData;
+ CountBlocks;
+ SetLength(O.B,O.N);
+ Result:=O.B;
+end;
+
 function AudioToTape(const A: TAudio;target: TAudioTarget;ntsc,keepraw: Boolean;
                      var tape: TAudioBytes;var rep: TAudioReport): Boolean;
 var E: TEdges;
@@ -926,6 +1247,7 @@ begin
   atC16   : tape:=MakeCBMTap(E,A.Rate,2,ntsc,rep);
   atSpectrum: tape:=MakeTZX(E,A.Rate,Length(A.Samples),False,keepraw,rep);
   atCPC   : tape:=MakeTZX(E,A.Rate,Length(A.Samples),True,keepraw,rep);
+  atAcorn : tape:=MakeUEF(E,A.Rate,rep);
  end;
  Result:=Length(tape)>0;
 end;
@@ -935,6 +1257,7 @@ begin
  case target of
   atSpectrum: Result:='.tzx';
   atCPC     : Result:='.cdt';
+  atAcorn   : Result:='.uef';
  else Result:='.tap';
  end;
 end;
@@ -1115,3 +1438,4 @@ begin
  C:=Chunks(Result,cpc);
  for z:=0 to Length(C)-1 do if(C[z].DataAt>0)and not C[z].Good then inc(stillbad);
 end;
+

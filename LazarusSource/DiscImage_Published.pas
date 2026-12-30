@@ -465,7 +465,10 @@ begin
   end;
  end;
  if GetMajorFormatNumber=diAcornUEF then
+ begin
   WriteUEFFile(filename,uncompress); //CFS
+  Result:=SysUtils.FileExists(filename);
+ end;
 end;
 
 {-------------------------------------------------------------------------------
