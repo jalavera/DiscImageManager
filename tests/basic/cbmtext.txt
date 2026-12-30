@@ -1,0 +1,3 @@
+10 print"{clr}{down}{down}Hola{wht}     ***{rvon}  x":rem Fi "de" programa
+20 a$="ab{CBM-A}{CBM-A}{CBM-A}{SHIFT-POUND}\":goto10
+30 if a<>b then print chr$(14);{pi}:poke53280,0

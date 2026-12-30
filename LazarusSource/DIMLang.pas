@@ -32,7 +32,7 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..691,0..1] of String = (
+ Pairs: array[0..694,0..1] of String = (
   ('Compact...','Compacta...'),
   ('Stop','Atura'),
   ('The image needs ISO 9660 or UDF','La imatge necessita ISO 9660 o UDF'),
@@ -642,6 +642,9 @@ const
   ('DOS 3 can only use partitions up to 32 MB','El DOS 3 només pot fer servir particions de fins a 32 MB'),
   ('The new volume could not be read','No s''ha pogut llegir el volum nou'),
   ('Save Side As','Desa la cara com a'),
+  ('Continue','Continua'),
+  ('Text as shown','Text tal com es veu'),
+  ('BasText -u (capitals and graphics set)','BasText -u (joc de majúscules i gràfics)'),
   ('Lower case (shifted set)','Minúscules (joc alternatiu)'),
   ('Save as text...','Desa com a text...'),
   ('The BASIC the program is listed as','El BASIC amb què es llista el programa'),

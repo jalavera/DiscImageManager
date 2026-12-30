@@ -467,16 +467,60 @@ end;
 procedure THexDumpForm.btnSaveBasicClick(Sender: TObject);
 var
  line  : String='';
+ progname: String='';
  i     : Integer=0;
+ fmts  : array of TBasicTextFormat=nil;
+ f     : TBasicTextFormat;
+ F2    : TFileStream;
 begin
  //Adapt the filename
  line:=Caption;
+ //The program's own name (without the directory, as '$.' on Commodore discs)
+ progname:=line;
+ if(Length(progname)>2)and(progname[1]='$')then Delete(progname,1,2);
  BBCToWin(line);
  //Remove any dots
  for i:=1 to Length(line) do if line[i]='.' then line[i]:='-';
  SaveFile.Filename:=line+'-basic.txt';
+ //The formats it can be saved in: as shown, and for Commodore those of petcat,
+ //tok64 and BasText (which turn the text back into the program)
+ SaveFile.Filter:='';
+ if BasicDialect<>bdNone then
+ begin
+  for f:=Low(TBasicTextFormat) to High(TBasicTextFormat) do
+   if BasicFormatFits(BasicDialect,f) then
+   begin
+    SetLength(fmts,Length(fmts)+1);
+    fmts[High(fmts)]:=f;
+    if SaveFile.Filter<>'' then SaveFile.Filter:=SaveFile.Filter+'|';
+    case f of
+     btfShown       : SaveFile.Filter:=SaveFile.Filter+_T('Text as shown');
+     btfBasTextUpper: SaveFile.Filter:=SaveFile.Filter+_T('BasText -u (capitals and graphics set)');
+    else SaveFile.Filter:=SaveFile.Filter+BasicTextFormatNames[f];
+    end;
+    SaveFile.Filter:=SaveFile.Filter+' (*.txt)|*.txt';
+   end;
+  SaveFile.FilterIndex:=1;
+ end;
  //And open the dialogue box to save the file
- if SaveFile.Execute then BasicTxtOutput.SaveToFile(SaveFile.Filename);
+ if SaveFile.Execute then
+ begin
+  f:=btfShown;
+  if(SaveFile.FilterIndex>=1)and(SaveFile.FilterIndex<=Length(fmts))then
+   f:=fmts[SaveFile.FilterIndex-1];
+  if f=btfShown then BasicTxtOutput.SaveToFile(SaveFile.Filename)
+  else
+  begin
+   line:=BasicExportText(buffer,BasicDialect,f,progname);
+   F2:=TFileStream.Create(SaveFile.Filename,fmCreate);
+   try
+    if line<>'' then F2.WriteBuffer(line[1],Length(line));
+   finally
+    F2.Free;
+   end;
+  end;
+ end;
+ SaveFile.Filter:='';
 end;
 
 {-------------------------------------------------------------------------------

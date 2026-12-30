@@ -15,6 +15,26 @@ for x in "c64 cbm2 -2" "c16 cbm35 -3" "c128 cbm7 -70"; do set -- $x
  $T "$w/$1.prg" $2 | sed 's/ *$//' | tr 'a-z' 'A-Z' > "$w/$1.dim"
  cmp -s "$w/$1.ref" "$w/$1.dim" && ok "$2 as petcat lists it" || { diff "$w/$1.ref" "$w/$1.dim" | head; fail "$2"; }
 done
+echo "== Commodore, saved as petcat's text"
+python3 "$D/cbmbytes.py" "$w/bytes.prg"
+for x in "c64 cbm2 -2 -w2" "c16 cbm35 -3 -w3" "c128 cbm7 -70 -w70" "bytes cbm2 -2 -w2" "bytes cbm35 -3 -w3" "bytes cbm7 -70 -w70"; do set -- $x
+ petcat $3 -o "$w/$1-$2.pref" -- "$w/$1.prg" 2>/dev/null
+ $T "$w/$1.prg" $2 petcat > "$w/$1-$2.pdim"
+ cmp -s "$w/$1-$2.pref" "$w/$1-$2.pdim" && ok "$1 ($2) exactly as petcat writes it" || { diff "$w/$1-$2.pref" "$w/$1-$2.pdim" | head; fail "$1 $2 petcat text"; }
+ # And petcat makes the same program again from it (but for the program of every byte)
+ if [ $1 != bytes ]; then
+  l=$(od -An -tx1 -N2 "$w/$1.prg" | tr -d ' '); l=${l:2:2}${l:0:2}
+  petcat $4 -l $l -o "$w/$1-again.prg" -- "$w/$1-$2.pdim" 2>/dev/null
+  cmp -s "$w/$1.prg" "$w/$1-again.prg" && ok "  petcat turns it back into the same program" || fail "$1 back with petcat"
+ fi
+done
+echo "== Commodore, saved as tok64's and BasText's text"
+# (cbmtext.prg is cbmtext.txt made by petcat; the expected texts were checked by
+# hand against the sources of tok64 and BasText 1.2)
+for f in tok64 bastext bastextu; do
+ $T "$S/cbmtext.prg" cbm2 $f patos > "$w/cbmtext.$f"
+ cmp -s "$S/cbmtext.$f" "$w/cbmtext.$f" && ok "$f as expected" || { diff "$S/cbmtext.$f" "$w/cbmtext.$f"; fail "$f"; }
+done
 echo "== Spectrum, with listbasic"
 python3 "$D/zxbasic.py" "$S/zx.txt" "$w/zx.bin" "$w/zx.tap"
 listbasic "$w/zx.tap" | sed 's/^ //' > "$w/zx.ref"
