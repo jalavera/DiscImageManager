@@ -138,8 +138,48 @@ jobs:
           path: DiscImageManager-macOS-arm64.zip
           if-no-files-found: error
 
+  # Linux, built on Ubuntu 24.04 (the program needs glibc 2.34: it runs on
+  # Ubuntu 22.04, Debian 12, Mint 21 and later): a .deb and a .tar.gz
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            cpu: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            cpu: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set the version (1.6.build number)
+        shell: bash
+        run: |
+          perl -pi -e "s/ApplicationVersion = '[0-9.]*';/ApplicationVersion = '1.6.${{ github.run_number }}';/" LazarusSource/MainUnit.pas
+          perl -pi -e 's/ProductVersion="[0-9.]*"/ProductVersion="1.6.${{ github.run_number }}"/' LazarusSource/DiscImageManager.lpi
+      - name: Install Lazarus (Ubuntu's)
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lazarus
+      - name: Build Linux (${{ matrix.cpu }})
+        working-directory: LazarusSource
+        run: |
+          if [ "${{ matrix.arch }}" = amd64 ]; then bm="Release Linux 64 bit"; else bm="Release Linux ARM 64 bit"; fi
+          lazbuild -B --ws=gtk2 --bm="$bm" DiscImageManager.lpi
+      - name: Make the packages
+        run: bash packaging/linux/make-linux-packages.sh LazarusSource/lib/Release/${{ matrix.cpu }}-linux/DiscImageManager 1.6.${{ github.run_number }} ${{ matrix.arch }} out
+      - uses: actions/upload-artifact@v5
+        with:
+          name: DiscImageManager-linux-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+
   release:
-    needs: [windows, windows32, macos]
+    needs: [windows, windows32, macos, linux]
     if: ${{ always() && needs.windows.result == 'success' && needs.windows32.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
@@ -153,7 +193,9 @@ jobs:
           zip -j DiscImageManager-win32.zip DiscImageManager-win32/DiscImageManager.exe
           mv DiscImageManager-macOS-x86_64/*.zip . 2>/dev/null || echo "(no macOS Intel build this time)"
           mv DiscImageManager-macOS-arm64/*.zip . 2>/dev/null || echo "(no macOS ARM build this time)"
-          ls -l *.zip
+          mv DiscImageManager-linux-amd64/* . 2>/dev/null || echo "(no Linux x86_64 build this time)"
+          mv DiscImageManager-linux-arm64/* . 2>/dev/null || echo "(no Linux ARM build this time)"
+          ls -l *.zip *.deb *.tar.gz 2>/dev/null || true
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
@@ -161,4 +203,7 @@ jobs:
           body: |
             Compilació automàtica del commit ${{ github.sha }}.
             Missatge: ${{ github.event.head_commit.message }}
-          files: dist/*.zip
+          files: |
+            dist/*.zip
+            dist/*.deb
+            dist/*.tar.gz
