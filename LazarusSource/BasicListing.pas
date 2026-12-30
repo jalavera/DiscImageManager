@@ -46,6 +46,17 @@ function GuessBasicDialect(const b: TDIByteArray;major: Word;minor: Byte;msx: Bo
 function BasicLineText(const line: TBasicLine): String;
 function BasicListingText(const L: TBasicLines): TStringList;
 
+type
+ //Text formats a listing can be saved in: as shown, or those of the tools that
+ //turn text back into a Commodore program
+ TBasicTextFormat = (btfShown,btfPetcat,btfTok64,btfBasText,btfBasTextUpper);
+const
+ BasicTextFormatNames: array[TBasicTextFormat] of String=('',
+  'petcat (VICE)','tok64','BasText','BasText -u');
+function BasicFormatFits(d: TBasicDialect;f: TBasicTextFormat): Boolean;
+function BasicExportText(const b: TDIByteArray;d: TBasicDialect;f: TBasicTextFormat;
+                         const name: String;shifted: Boolean=False): String;
+
 implementation
 
 const
@@ -285,8 +296,20 @@ end;
 {-------------------------------------------------------------------------------
 Commodore: load address, then lines of link, number, tokens and 0
 -------------------------------------------------------------------------------}
+const
+{$I BasicPetcat.inc}
+
+var
+ //Listing with petcat's names: -1 no, otherwise 0 (2.0), 1 (3.5) or 2 (7.0)
+ PetcatVer: Integer=-1;
+
 function PetChar(c: Byte;inquote: Boolean): String;
 begin
+ if PetcatVer>=0 then
+ begin
+  if c=0 then exit('');
+  if inquote then exit(PetcatQ[PetcatVer,c]) else exit(PetcatR[PetcatVer,c]);
+ end;
  if(c<32)then
  begin
   if CBMCtrl[c]<>'' then exit('{'+CBMCtrl[c]+'}');
@@ -304,7 +327,31 @@ begin
 end;
 
 function ListCBM(const b: TDIByteArray;d: TBasicDialect;var O: TOut;shifted: Boolean): Boolean;
-var p,load,link,num,n,lines,prevnum: Integer; c,t: Byte; q,ended: Boolean; kw: String;
+var p,load,link,num,n,lines,prevnum: Integer; c: Byte; q,ended: Boolean; kw: String;
+ //The keyword of a token ('' if it is not one); 7.0's two byte ones take the next
+ function Keyword(c: Byte): String;
+ var t: Byte;
+ begin
+  Result:='';
+  if(c>=$80)and(c<=$CB)then Result:=CBM2[c]
+  else if(c=$FF)then exit('{pi}')
+  else if(d in[bdCBM35,bdCBM7])and(c>=$CC)and(c<=$FD)then
+  begin
+   if(d=bdCBM7)and(c=$CE)and(p<Length(b))and(b[p]<>0)then
+   begin
+    t:=b[p]; inc(p);
+    if(t>=$02)and(t<=$0A)then Result:=CBM7CE[t] else Result:='{$CE'+IntToHex(t,2)+'}';
+   end
+   else Result:=CBM35[c];
+  end
+  else if(d=bdCBM7)and(c=$FE)and(p<Length(b))and(b[p]<>0)then
+  begin
+   t:=b[p]; inc(p);
+   if(t>=$02)and(t<=$26)and(CBM7FE[t]<>'')then Result:=CBM7FE[t] else Result:='{$FE'+IntToHex(t,2)+'}';
+  end;
+  //In the other set (lower and upper case), and for petcat, in lower case
+  if(Result<>'')and(shifted or(PetcatVer>=0))and(Result[1]<>'{')then Result:=LowerCase(Result);
+ end;
 begin
  Result:=False;
  if Length(b)<6 then exit;
@@ -331,38 +378,21 @@ begin
    c:=b[p]; inc(p);
    if c=$22 then begin q:=not q; Put(O,skString,'"'); continue; end;
    if q then begin Put(O,skString,PetChar(c,True)); continue; end;
-   kw:='';
-   if(c>=$80)and(c<=$CB)then kw:=CBM2[c]
-   else if(c=$FF)then kw:='{pi}'
-   else if(d in[bdCBM35,bdCBM7])and(c>=$CC)and(c<=$FD)then
-   begin
-    if(d=bdCBM7)and(c=$CE)and(p<Length(b))then
-    begin
-     t:=b[p]; inc(p);
-     if(t>=$02)and(t<=$0A)then kw:=CBM7CE[t] else kw:='{$CE'+IntToHex(t,2)+'}';
-    end
-    else kw:=CBM35[c];
-   end
-   else if(d=bdCBM7)and(c=$FE)and(p<Length(b))then
-   begin
-    t:=b[p]; inc(p);
-    if(t>=$02)and(t<=$26)and(CBM7FE[t]<>'')then kw:=CBM7FE[t] else kw:='{$FE'+IntToHex(t,2)+'}';
-   end;
+   kw:=Keyword(c);
    if kw<>'' then
    begin
-    //In the other set (lower and upper case) the keywords are in lower case
-    if shifted and(kw[1]<>'{')then kw:=LowerCase(kw);
     if kw='{pi}' then Put(O,skText,PetChar($FF,False)) else Put(O,skKeyword,kw);
     if c=$8F then //REM: the rest as it is listed (tokens still listed)
     begin
+     //A quote stops the listing of tokens until the next one, as LIST does
+     q:=False;
      while(p<Length(b))and(b[p]<>0)do
      begin
       c:=b[p]; inc(p);
-      if(c>=$80)and(c<=$CB)then
-      begin
-       if shifted then Put(O,skComment,LowerCase(CBM2[c])) else Put(O,skComment,CBM2[c]);
-      end
-      else Put(O,skComment,PetChar(c,True));
+      if c=$22 then q:=not q;
+      if q then kw:='' else kw:=Keyword(c);
+      if(kw<>'')and(kw<>'{pi}')then Put(O,skComment,kw)
+      else Put(O,skComment,PetChar(c,q or(PetcatVer<0)));
      end;
     end;
     continue;
@@ -849,6 +879,278 @@ begin
  end;
  if Length(O.cur)>0 then EndLine(O);
  L:=O.L;
+end;
+
+{-------------------------------------------------------------------------------
+Saving a Commodore listing as the text of petcat, tok64 or BasText
+-------------------------------------------------------------------------------}
+function BasicFormatFits(d: TBasicDialect;f: TBasicTextFormat): Boolean;
+begin
+ case f of
+  btfShown : Result:=d<>bdNone;
+  btfTok64 : Result:=d=bdCBM2; //tok64 only knows the C64's BASIC
+ else Result:=IsCBMDialect(d);
+ end;
+end;
+
+//The lines of a Commodore program: the number and the bytes (without the 0)
+type
+ TCBMLine = record
+  Num  : Integer;
+  Bytes: TDIByteArray;
+ end;
+ TCBMLines = array of TCBMLine;
+
+function CBMLines(const b: TDIByteArray): TCBMLines;
+var p,e,load,link,n: Integer;
+begin
+ Result:=nil;
+ load:=W16(b,0);
+ p:=2;
+ while p+3<Length(b) do
+ begin
+  link:=W16(b,p);
+  if link=0 then break;
+  n:=Length(Result);
+  SetLength(Result,n+1);
+  Result[n].Num:=W16(b,p+2);
+  e:=p+4;
+  while(e<Length(b))and(b[e]<>0)do inc(e);
+  Result[n].Bytes:=Copy(b,p+4,e-p-4);
+  if link-load+2<>e+1 then p:=link-load+2 else p:=e+1;
+ end;
+end;
+
+//The file name in BasText's header: capitals, '_' for spaces, and .prg
+function BasTextTitle(const name: String): String;
+var i: Integer; c: Byte;
+begin
+ Result:=TrimRight(name);
+ if Result='' then Result:='NONAME';
+ for i:=1 to Length(Result) do
+ begin
+  c:=Ord(Result[i])and $7F;
+  if(c and $60)=$60 then c:=c and not $20 else if c=32 then c:=Ord('_');
+  Result[i]:=Chr(c);
+ end;
+ Result:=Result+'.prg';
+end;
+
+//BasText: a line (strict for tok64 compatibility, upper for the upper case set)
+function BasTextLine(const L: TCBMLine;d: TBasicDialect;strict,upper: Boolean): String;
+var p,i,n: Integer; c: Byte; q,special: Boolean; e,kw: String;
+ function At(i: Integer): Integer;
+ begin
+  if i<n then Result:=L.Bytes[i] else Result:=0;
+ end;
+begin
+ Result:=IntToStr(L.Num)+' ';
+ n:=Length(L.Bytes);
+ q:=False;
+ p:=0;
+ while p<n do
+ begin
+  c:=L.Bytes[p];
+  e:=BasTextNames[c];
+  //Codes tok64 does not know, as numbers
+  if strict and(((c>=1)and(c<=4))or((c>=6)and(c<=16))or((c>=20)and(c<=26))
+   or((c>=160)and(c<=192))or(c=92)or(c=95)or((c>=219)and(c<=221))or(c=223))then
+   e:=Format('%.3d',[c]);
+  if upper and(((c>=65)and(c<=90))or((c>=193)and(c<=218)))then
+   if c>=$80 then e:='sh '+Chr(c-128+32) else e:=BasTextNames[c+128];
+  if q then
+  begin
+   if c=34 then begin Result:=Result+'"'; q:=False; end
+   else if c=42 then Result:=Result+'*'
+   else
+   begin
+    special:=Length(e)>1;
+    //Repeated characters as {name*n}
+    if(c=At(p+1))and(special or(c=32)or(c=At(p+2)))
+     and(not strict or(c=32)or(Length(e)>1))then
+    begin
+     i:=2;
+     while At(p+i)=c do inc(i);
+     if c=32 then Result:=Result+'{space*'+IntToStr(i)+'}'
+     else Result:=Result+'{'+e+'*'+IntToStr(i)+'}';
+     inc(p,i-1);
+    end
+    else if special then Result:=Result+'{'+e+'}'
+    else Result:=Result+e;
+   end;
+  end
+  else if(c>=128)and(c<=254)then
+  begin
+   kw:='';
+   if c<=203 then kw:=CBM2[c]
+   else if(c=$CE)and(d=bdCBM7)and(At(p+1)>=2)and(At(p+1)<=$0A)then
+   begin
+    inc(p);
+    kw:=CBM7CE[L.Bytes[p]];
+    if kw='RSPPOS' then kw:='RSPOS'; //As BasText spells it
+   end
+   else if(c=$FE)and(d=bdCBM7)and(At(p+1)>=2)and(At(p+1)<=$26)then
+   begin
+    inc(p);
+    kw:=CBM7FE[L.Bytes[p]];
+   end
+   else if(c<=253)and(d in[bdCBM35,bdCBM7])then kw:=CBM35[c]
+   else kw:='{'+IntToStr(c)+'}';
+   Result:=Result+kw;
+  end
+  else if((c>=32)and(c<=64))or(c=91)or(c=93)then
+  begin
+   Result:=Result+Chr(c);
+   if c=34 then q:=True;
+  end
+  else if(c>=65)and(c<=90)then
+  begin
+   if upper then Result:=Result+Chr(c) else Result:=Result+Chr(c+32);
+  end
+  else Result:=Result+'{'+e+'}';
+  inc(p);
+ end;
+end;
+
+//tok64's own listing: keywords in lower case, codes by its names or as numbers
+function Tok64Line(const L: TCBMLine): String;
+const
+ Special: array[0..32] of record c: Byte; s: String; end=(
+  (c:$93;s:'{clr}'),(c:$13;s:'{home}'),(c:$1D;s:'{rght}'),(c:$9D;s:'{left}'),
+  (c:$91;s:'{up}'),(c:$11;s:'{down}'),(c:$12;s:'{rvon}'),(c:$92;s:'{rvof}'),
+  (c:$90;s:'{blk}'),(c:$05;s:'{wht}'),(c:$1C;s:'{red}'),(c:$9F;s:'{cyn}'),
+  (c:$9C;s:'{pur}'),(c:$1E;s:'{grn}'),(c:$1F;s:'{blu}'),(c:$9E;s:'{yel}'),
+  (c:$81;s:'{orna}'),(c:$95;s:'{brn}'),(c:$96;s:'{pin}'),(c:$97;s:'{gry1}'),
+  (c:$98;s:'{gry2}'),(c:$99;s:'{lgrn}'),(c:$9A;s:'{lblu}'),(c:$9B;s:'{gry3}'),
+  (c:$85;s:'{f1}'),(c:$89;s:'{f2}'),(c:$86;s:'{f3}'),(c:$8A;s:'{f4}'),
+  (c:$87;s:'{f5}'),(c:$8B;s:'{f6}'),(c:$88;s:'{f7}'),(c:$8C;s:'{f8}'),
+  (c:$20;s:'{space}'));
+var p,i,n,k: Integer; c: Byte; q,rem: Boolean; kw: String;
+ function Swap(c: Byte): Char;
+ begin
+  if(c>=97)and(c<=122)then Result:=Chr(c-32)
+  else if(c>=65)and(c<=90)then Result:=Chr(c+32)
+  else Result:=Chr(c);
+ end;
+ function Count(c: Byte): Integer;
+ begin
+  Result:=0;
+  while(p+1+Result<n)and(L.Bytes[p+1+Result]=c)do inc(Result);
+ end;
+begin
+ Result:=IntToStr(L.Num)+' ';
+ n:=Length(L.Bytes);
+ q:=False; rem:=False;
+ p:=0;
+ while p<n do
+ begin
+  c:=L.Bytes[p];
+  if rem then Result:=Result+Swap(c)
+  else
+  begin
+   kw:='';
+   if q then
+   begin
+    for i:=0 to High(Special) do if Special[i].c=c then kw:=Special[i].s;
+    //Spaces by name only when there are five or more
+    if(c=32)and(Count(32)<4)then kw:='';
+   end
+   else if(c>=$80)and(c<=$CB)then kw:=LowerCase(CBM2[c])
+   else if c=$FF then kw:='{pi}';
+   if kw<>'' then
+   begin
+    if c=$8F then rem:=True;
+    if q then
+    begin
+     k:=Count(c);
+     if k>0 then
+     begin
+      kw:=Copy(kw,1,Length(kw)-1)+'*'+IntToStr(k+1)+'}';
+      inc(p,k);
+     end;
+    end;
+    Result:=Result+kw;
+   end
+   else
+   begin
+    if c=34 then q:=not q;
+    if q then
+    begin
+     if(c<32)or(c>126)then
+     begin
+      kw:='{'+Format('%.3d',[c]);
+      k:=Count(c);
+      if k>0 then begin kw:=kw+'*'+IntToStr(k+1); inc(p,k); end;
+      Result:=Result+kw+'}';
+     end
+     else Result:=Result+Swap(c);
+    end
+    else if(c>=65)and(c<=90)then Result:=Result+Chr(c+32)
+    else Result:=Result+Chr(c);
+   end;
+  end;
+  inc(p);
+ end;
+end;
+
+function BasicExportText(const b: TDIByteArray;d: TBasicDialect;f: TBasicTextFormat;
+                         const name: String;shifted: Boolean=False): String;
+var L: TBasicLines; T: TStringList; C: TCBMLines; i,load: Integer;
+    s,num: String;
+begin
+ Result:='';
+ if not BasicFormatFits(d,f) then exit;
+ L:=nil;
+ case f of
+  btfShown:
+   if ListBasic(b,d,L,shifted) then
+   begin
+    T:=BasicListingText(L);
+    Result:=T.Text;
+    T.Free;
+   end;
+  btfPetcat:
+   begin
+    //petcat lists the same, with its names for the characters
+    case d of bdCBM35: PetcatVer:=1; bdCBM7: PetcatVer:=2; else PetcatVer:=0; end;
+    try
+     if not ListBasic(b,d,L,True) then exit;
+    finally
+     PetcatVer:=-1;
+    end;
+    for i:=0 to High(L) do
+    begin
+     s:='';
+     num:='';
+     if(Length(L[i])>0)and(L[i][0].Kind=skLineNum)then num:=L[i][0].Text;
+     s:=BasicLineText(L[i]);
+     //The number to the right of five columns, as petcat does
+     if num<>'' then s:=Format('%5s',[num])+Copy(s,Length(num)+1,MaxInt);
+     Result:=Result+s+#10;
+    end;
+   end;
+  btfTok64,btfBasText,btfBasTextUpper:
+   begin
+    if not ListBasic(b,d,L) then exit;
+    C:=CBMLines(b);
+    load:=W16(b,0);
+    if f=btfTok64 then
+    begin
+     Result:='start tok64 '+BasTextTitle(name)+#10;
+     for i:=0 to High(C) do Result:=Result+Tok64Line(C[i])+#10;
+     Result:=Result+'stop tok64'+#10;
+    end
+    else
+    begin
+     if(load<>$0801)and(load<>$1C01)then Result:=#10'start bastext '+IntToStr(load)+' 1.2';
+     if d=bdCBM7 then s:='tok128' else s:='tok64';
+     Result:=Result+#10'start '+s+' '+BasTextTitle(name)+#10;
+     for i:=0 to High(C) do
+      Result:=Result+BasTextLine(C[i],d,False,f=btfBasTextUpper)+#10;
+     Result:=Result+'stop '+s+#10'(bastext 1.2)'#10;
+    end;
+   end;
+ end;
 end;
 
 function IsCBMDialect(d: TBasicDialect): Boolean;

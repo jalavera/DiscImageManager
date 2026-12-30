@@ -1,11 +1,13 @@
 { Lists a BASIC program as DIM's file viewer does.
   basictest <file> <cbm2|cbm35|cbm7|spectrum|cpc|msx|gw|dragon|coco> [shifted]
+  basictest <file> <cbm2|cbm35|cbm7> <petcat|tok64|bastext|bastextu> [name]
+                                                  (the text DIM saves, to stdout)
   basictest <image> guess <path in the image>    (the dialect DIM would pick) }
 program basictest;
 {$MODE objFPC}{$H+}
 uses {$IFDEF UNIX}cthreads,{$ENDIF}SysUtils, Classes, TypInfo, DiscImage, BasicListing;
 var b: TDIByteArray; F: TFileStream; L: TBasicLines; d: TBasicDialect; k: Integer;
-    img: TDiscImage; dir,en: Cardinal;
+    img: TDiscImage; dir,en: Cardinal; t: TBasicTextFormat; s: String;
 begin
  if ParamStr(2)='guess' then
  begin
@@ -26,6 +28,16 @@ begin
   d:=bdNone;
   for d:=Low(TBasicDialect) to High(TBasicDialect) do
    if LowerCase(StringReplace(Copy(GetEnumName(TypeInfo(TBasicDialect),Ord(d)),3,20),'CBM','cbm',[]))=ParamStr(2) then break;
+ end;
+ if Pos(ParamStr(3),'petcat tok64 bastext bastextu')>0 then
+ begin
+  case ParamStr(3) of
+   'petcat': t:=btfPetcat; 'tok64': t:=btfTok64; 'bastext': t:=btfBasText;
+  else t:=btfBasTextUpper; end;
+  s:=BasicExportText(b,d,t,ParamStr(4));
+  if s='' then halt(1);
+  F:=TFileStream.Create('/dev/stdout',fmOpenWrite); F.WriteBuffer(s[1],Length(s)); F.Free;
+  halt(0);
  end;
  if not ListBasic(b,d,L,ParamStr(3)='shifted') then begin writeln('not a ',BasicDialectNames[d],' program'); halt(1); end;
  for k:=0 to High(L) do writeln(BasicLineText(L[k]));

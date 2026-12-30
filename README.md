@@ -92,6 +92,12 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
   - El **BBC BASIC**, que ja hi era.
 - El dialecte es tria segons la imatge d'on ve l'arxiu, i es pot canviar a la llista de la pestanya.
 - El botó «Desa com a text...» de la pestanya desa el llistat com a **arxiu de text** (UTF-8).
+- Commodore: en desar, el format es tria a la llista de tipus d'arxiu del diàleg:
+  - **Text tal com es veu**, amb el joc de caràcters de la pantalla.
+  - **petcat (VICE)**: idèntic al que escriu `petcat`, i `petcat -w` en torna a fer el mateix programa.
+  - **tok64** (només BASIC 2.0, el del C64) i **BasText**, amb les capçaleres `start tok64` / `stop tok64` i els noms de codis de cada programa.
+  - **BasText -u**: el mode de majúscules i gràfics del BasText (cal tornar-lo a llegir amb `bastext -u`).
+  - Aquests formats no depenen de la casella de minúscules: cadascun fa servir la seva convenció fixa, perquè el programa que el llegeix en pugui refer els mateixos bytes.
 - Commodore: la casella **«Minúscules (joc alternatiu)»** mostra el llistat amb el joc de minúscules i majúscules, i el text desat surt igual. Ja ve marcada si el programa canvia ell mateix a aquest joc (`{swlc}` o `CHR$(14)`) o si l'heu triat al menú Visualitza. Els altres sistemes fan servir ASCII, que ja té minúscules, i no la necessiten.
 - Comprovat amb petcat (VICE), listbasic (Fuse) i PC-BASIC, que han de donar el mateix llistat.
 
@@ -145,7 +151,7 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 - **MSX i Dragon/CoCo (.cas):** les cintes es desen com a so i es llegeixen d'enregistraments. A l'MSX, a 1.200 baud (en llegir, també a 2.400); al Dragon i a la CoCo, amb la suma de verificació de cada bloc.
 - **Acorn BBC Micro i Electron (.uef):** les cintes es desen com a so i es llegeixen d'un enregistrament (1.200 baud, amb el CRC de cada bloc), també els .uef comprimits. (Correcció: abans tots els .uef s'obrien buits.)
 - **Diversos enregistraments de la mateixa cinta:** si se'n trien uns quants alhora, DIM els combina. A Spectrum i CPC agafa de cada enregistrament els blocs que estan bé; a Commodore i Acorn es queda amb l'enregistrament que té menys errors.
-- **Eines → Reprodueix la cinta:** fa sonar la cinta per la sortida de so, per carregar-la en una màquina real o en un emulador que llegeixi del micròfon.
+- **Eines → Reprodueix la cinta:** fa sonar la cinta per la sortida de so, per carregar-la en una màquina real o en un emulador que llegeixi del micròfon. Una finestra mostra l'ona que sona en aquell moment i una barra de temps per saltar a qualsevol punt de la cinta, amb els botons Pausa i Atura.
 - El FLAC el llegeix i l'escriu DIM mateix (sense cap biblioteca externa): tots els tipus de FLAC, amb qualsevol nombre de bits i de canals.
 - No cal ffmpeg ni cap altre programa.
 

@@ -1,0 +1,5 @@
+start tok64 PATOS.prg
+10 print"{clr}{down*2}{200}ola{wht}{space*5}***{rvon}  x":rem Æi "de" programa
+20 a$="ab{176*3}{169}\":goto10
+30 if a<>b then print chr$(14);[pi]:poke53280,0
+stop tok64

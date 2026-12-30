@@ -483,6 +483,7 @@ type
   procedure TapeAudioReadClick(Sender: TObject);
   procedure TapeAudioSaveClick(Sender: TObject);
   procedure TapeAudioPlayClick(Sender: TObject);
+  procedure TapeAudioStopped(Sender: TObject);
   procedure CBMMoveClick(Sender: TObject);
   procedure CBMSeparatorClick(Sender: TObject);
   procedure CBMPetNameClick(Sender: TObject);
@@ -2706,6 +2707,14 @@ begin
  if r<>'' then begin ReportError(r); exit; end;
  menuTapeAudioPlay.Tag:=1;
  menuTapeAudioPlay.Caption:=_T('Stop playing the tape');
+end;
+
+//The player has been closed (or the tape has been stopped)
+procedure TMainForm.TapeAudioStopped(Sender: TObject);
+begin
+ if menuTapeAudioPlay=nil then exit;
+ menuTapeAudioPlay.Tag:=0;
+ menuTapeAudioPlay.Caption:=_T('Play the tape (through the sound output)');
 end;
 
 procedure TMainForm.TapeAudioSaveClick(Sender: TObject);
@@ -5595,6 +5604,7 @@ begin
  menuTapeAudioPlay:=TMenuItem.Create(menuDefrag.Parent);
  menuTapeAudioPlay.Caption:=_T('Play the tape (through the sound output)');
  menuTapeAudioPlay.OnClick:=@TapeAudioPlayClick;
+ TapeAudioOnStop:=@TapeAudioStopped;
  menuTapeAudioPlay.Enabled:=False;
  menuDefrag.Parent.Insert(menuTapeAudioSave.MenuIndex+1,menuTapeAudioPlay);
  //Commodore discs: arranging the directory, PETSCII names, validating
