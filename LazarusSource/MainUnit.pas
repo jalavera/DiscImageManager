@@ -314,6 +314,7 @@ type
   procedure btn_SaveImageClick(Sender: TObject);
   procedure SaveImageTypeChange(Sender: TObject);
   function SaveFilterExt(index: Integer): String;
+  function OneFilter(const all: String;var index: Integer): String;
   procedure AttributeChangeClick(Sender: TObject);
   procedure C64MemChange(Sender: TObject);
   procedure ShowC64Memory(dir,entry: Integer);
@@ -5810,6 +5811,21 @@ end;
 //Save the Image to disc
 {------------------------------------------------------------------------------}
 {------------------------------------------------------------------------------}
+//Only one type of a list of them (index 1 = the first), as it is the only one an
+//image is written as; index becomes 1. With no index (0), the list is left alone
+{------------------------------------------------------------------------------}
+function TMainForm.OneFilter(const all: String;var index: Integer): String;
+var
+ parts: TStringArray=nil;
+begin
+ Result:=all;
+ parts:=all.Split('|');
+ if(index<1)or(index*2>Length(parts))then exit;
+ Result:=parts[index*2-2]+'|'+parts[index*2-1];
+ index:=1;
+end;
+
+{------------------------------------------------------------------------------}
 //The extension (e.g. '.d64') of a filter in the save dialogue (1 = the first)
 {------------------------------------------------------------------------------}
 function TMainForm.SaveFilterExt(index: Integer): String;
@@ -5858,6 +5874,10 @@ end;
 
 procedure TMainForm.btn_SaveImageClick(Sender: TObject);
 var
+ allexts  : String='';
+ parts    : TStringArray=nil;
+ i        : Integer=0;
+ known    : Boolean=False;
  renamed  : Boolean=False;
  ext      : String='';
  filename : String='';
@@ -5875,9 +5895,18 @@ begin
  filename:=LeftStr(filename,Length(filename)-Length(ext));
  SaveImage.Title:='Save Image As';
  //Populate the filter part of the dialogue
+ //Only the image's own type: an image is written as it is, so any other type in
+ //the list would just be the same data with another extension (the types it can
+ //really be turned into are added below)
  index:=0;
- SaveImage.Filter:=Image.SaveFilter(index);
- if index=0 then index:=1;
+ allexts:=Image.SaveFilter(index);
+ parts:=allexts.Split('|');
+ if(index>0)and(index*2<=Length(parts))then
+  SaveImage.Filter:=parts[index*2-2]+'|'+parts[index*2-1]
+ else if Image.FormatExt<>'' then
+  SaveImage.Filter:=_T('Image')+' (*.'+Image.FormatExt+')|*.'+Image.FormatExt
+ else SaveImage.Filter:=_T('All files')+' (*.*)|*.*';
+ index:=1;
  //MSX and Dragon: their own types
  if Image.MSXDisc then begin SaveImage.Filter:='MSX-DOS (*.dsk)|*.dsk'; index:=1; end;
  if Image.MajorFormatNumber=diMSX then
@@ -6065,6 +6094,34 @@ begin
    end
    else if ext<>'' then ReportError(_T('Could not save')+' "'+SaveImage.FileName+'": '+_T(ext));
    exit;
+  end;
+  //A name with the extension of a type it cannot be turned into (typed by hand):
+  //it would only be the same image with another extension, so it is not saved
+  ext:=LowerCase(ExtractFileExt(SaveImage.FileName));
+  known:=False;
+  parts:=allexts.Split('|');
+  i:=1;
+  while(i<Length(parts))and(not known)do
+  begin
+   if LowerCase(Copy(Trim(parts[i]),2))=ext then known:=True;
+   inc(i,2);
+  end;
+  if known then
+  begin
+   i:=1;
+   while(SaveFilterExt(i)<>'')and known do
+   begin
+    if LowerCase(SaveFilterExt(i))=ext then known:=False;
+    inc(i);
+   end;
+   if known and((ext='.'+LowerCase(Image.FormatExt))
+             or(ext=LowerCase(ExtractFileExt(Image.Filename))))then known:=False;
+   if known then
+   begin
+    ReportError(_T('This image cannot be converted to that type')+' ('+ext+').'
+               +LineEnding+_T('It has not been saved.'));
+    exit;
+   end;
   end;
   //Save the image
   if not Image.SaveToFile(SaveImage.FileName,FUEFCompress) then
@@ -7596,7 +7653,7 @@ begin
   and(side=0)then targetformat:=diAcornADFS<<4+$F;
   //Populate the filter part of the dialogue
   index:=0;
-  SaveImage.Filter:=Image.SaveFilter(index,targetformat);
+  SaveImage.Filter:=OneFilter(Image.SaveFilter(index,targetformat),index);
   if index=0 then index:=1;
   SaveImage.FilterIndex:=index;
   //Populate the filename part of the dialogue
@@ -9757,7 +9814,7 @@ begin
     SaveImage.Title:='Create New !Spark Image As';
     //Populate the filter part of the dialogue
     index:=0;
-    SaveImage.Filter:=Image.SaveFilter(index,diSpark<<4);
+    SaveImage.Filter:=OneFilter(Image.SaveFilter(index,diSpark<<4),index);
     if index=0 then index:=1;
     SaveImage.FilterIndex:=index;
     //Populate the filename part of the dialogue
