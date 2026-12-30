@@ -6,12 +6,13 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 
 - **Versió:** 1.6.*número de compilació* (per exemple, 1.6.74), per distingir-la de l'original. La finestra "Quant a" conserva el crèdit de l'autor original i hi afegeix "JIMSOFT i Claude".
 - **Descàrregues:** a l'apartat [Releases](../../releases). Cada versió s'anomena `build-N`.
+- **Linux:** a cada release hi ha un paquet `.deb` per a Ubuntu, Linux Mint, Debian i semblants (`sudo apt install ./discimagemanager_1.6.N_amd64.deb`, que afegeix el programa al menú d'aplicacions) i un `.tar.gz` amb el programa sol. Funciona a Ubuntu 22.04, Debian 12, Mint 21 i posteriors. Per fer sonar les cintes cal `paplay` (pulseaudio-utils) o `aplay` (alsa-utils).
 
 ## Canvis propis d'aquest fork
 
 ### General
 - **Interfície en català i en anglès**, amb un menú per triar l'idioma.
-- **Compilació automàtica** amb GitHub Actions per a Windows 64 bits, Windows 32 bits, macOS Intel i macOS Apple Silicon. Cada compilació de `main` publica una release. La release no espera les màquines de macOS: si el GitHub no en troba cap a temps, es publica igualment amb les versions de Windows (les de macOS es poden compilar al Mac amb un script).
+- **Compilació automàtica** amb GitHub Actions per a Windows 64 bits, Windows 32 bits, macOS Intel, macOS Apple Silicon i Linux (x86_64 i ARM de 64 bits). Cada compilació de `main` publica una release. La release no espera les màquines de macOS: si el GitHub no en troba cap a temps, es publica igualment amb les versions de Windows (les de macOS es poden compilar al Mac amb un script).
 - **Proves automàtiques** (flux de treball "Test images"): imatges FAT, Commodore (també carregades amb l'emulador VICE), Amiga (comprovades amb amitools), MSX (amb mtools), Dragon (comparades amb un disc fet pel mateix DragonDOS), contenidors de disquet i cintes. Es fan a Linux i a Windows 32 bits.
 - **Desa com a:** l'extensió que es proposa al nom segueix el tipus d'imatge triat.
 - **Arrossegar arxius** de la llista cap al Finder o l'Explorador.
