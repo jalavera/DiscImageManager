@@ -598,6 +598,127 @@ begin
  Result:=(p=Length(b))and(p>0);
 end;
 
+{===============================================================================
+ MSX and Dragon/CoCo tapes (.cas)
+ MSX: 1200 baud, a 0 is a wave of 1200 Hz, a 1 two of 2400 Hz; each byte a start
+ bit (0), 8 bits (lowest first) and 2 stop bits (1). Each block after a tone of
+ 2400 Hz: a long one (and a longer silence) before the header of a file.
+ Dragon/CoCo: a 0 is a wave of 1200 Hz, a 1 one of 2400 Hz, lowest bit first,
+ nothing between bytes; the .cas has the bytes as they are on the tape (leaders
+ of 55, sync 3C, blocks). A silence is put before each long leader.
+===============================================================================}
+const
+ MSXMarkA: array[0..7] of Byte=($1F,$A6,$DE,$BA,$CC,$13,$7D,$74);
+
+function IsMSXCas(const b: TAudioBytes): Boolean;
+var k: Integer;
+begin
+ Result:=Length(b)>=8;
+ if Result then for k:=0 to 7 do if b[k]<>MSXMarkA[k] then exit(False);
+end;
+
+function IsDragonCas(const b: TAudioBytes): Boolean;
+var p,k,sum: Integer;
+begin
+ Result:=False;
+ p:=0;
+ while(p<Length(b))and(p<4096)and(b[p]=$55)do inc(p);
+ if(p<8)or(p+19>Length(b))or(b[p]<>$3C)or(b[p+1]<>0)or(b[p+2]<>15)then exit;
+ sum:=15;
+ for k:=0 to 14 do inc(sum,b[p+3+k]);
+ Result:=(sum and $FF)=b[p+18];
+end;
+
+function TapeSpansMSX(const c: TAudioBytes): TTapeSpans;
+var
+ O     : TSpanOut;
+ offs  : array of Integer=nil;
+ i,k,j,e,n: Integer;
+ hdr   : Boolean;
+ procedure Cycle(freq: Double);
+ begin
+  SPAdd(O,tlHigh,500000/freq);
+  SPAdd(O,tlLow,500000/freq);
+ end;
+ procedure Bit(one: Boolean);
+ begin
+  if one then begin Cycle(2400); Cycle(2400); end else Cycle(1200);
+ end;
+ procedure PutByte(v: Byte);
+ var q: Integer;
+ begin
+  Bit(False);
+  for q:=0 to 7 do Bit(((v shr q)and 1)=1);
+  Bit(True); Bit(True);
+ end;
+begin
+ O.S:=nil; O.N:=0;
+ i:=0;
+ while i+8<=Length(c) do
+ begin
+  if(c[i]=MSXMarkA[0])and(c[i+1]=MSXMarkA[1])and(c[i+2]=MSXMarkA[2])and(c[i+3]=MSXMarkA[3])
+  and(c[i+4]=MSXMarkA[4])and(c[i+5]=MSXMarkA[5])and(c[i+6]=MSXMarkA[6])and(c[i+7]=MSXMarkA[7])then
+  begin
+   SetLength(offs,Length(offs)+1); offs[High(offs)]:=i; inc(i,8);
+  end
+  else inc(i);
+ end;
+ for k:=0 to High(offs) do
+ begin
+  j:=offs[k]+8;
+  if k<High(offs) then e:=offs[k+1] else e:=Length(c);
+  //A file header: ten bytes alike, of a known type
+  hdr:=(e-j>=16)and(c[j]in[$D3,$EA,$D0]);
+  if hdr then for n:=1 to 9 do if c[j+n]<>c[j] then hdr:=False;
+  if hdr then
+  begin
+   SPAdd(O,tlSilent,2000000);
+   for n:=1 to 16000 do Cycle(2400);
+  end
+  else
+  begin
+   SPAdd(O,tlSilent,1000000);
+   for n:=1 to 4000 do Cycle(2400);
+  end;
+  for n:=j to e-1 do PutByte(c[n]);
+ end;
+ SPAdd(O,tlSilent,1000000);
+ SetLength(O.S,O.N);
+ Result:=O.S;
+end;
+
+function TapeSpansDragon(const c: TAudioBytes): TTapeSpans;
+var
+ O   : TSpanOut;
+ i,q,run: Integer;
+ procedure Cycle(freq: Double);
+ begin
+  SPAdd(O,tlHigh,500000/freq);
+  SPAdd(O,tlLow,500000/freq);
+ end;
+begin
+ O.S:=nil; O.N:=0;
+ SPAdd(O,tlSilent,500000);
+ i:=0;
+ while i<Length(c) do
+ begin
+  for q:=0 to 7 do
+   if((c[i]shr q)and 1)=1 then Cycle(2400) else Cycle(1200);
+  //A long leader: half a second of silence before it (the motor starts),
+  //after the 55 that ends the block before
+  if(c[i]=$55)and(i>0)and(c[i-1]<>$55)then
+  begin
+   run:=0;
+   while(i+run<Length(c))and(c[i+run]=$55)do inc(run);
+   if run>=64 then SPAdd(O,tlSilent,500000);
+  end;
+  inc(i);
+ end;
+ SPAdd(O,tlSilent,500000);
+ SetLength(O.S,O.N);
+ Result:=O.S;
+end;
+
 function TapeToAudio(const tape: TAudioBytes;rate: Integer;var A: TAudio): Boolean;
 var
  sig  : String='';
@@ -635,6 +756,18 @@ begin
  begin
   clock:=3500000;
   S:=TapeSpansTZX(tape,True);
+ end
+ else
+ if IsMSXCas(tape) then
+ begin
+  clock:=1000000;
+  S:=TapeSpansMSX(tape);
+ end
+ else
+ if IsDragonCas(tape) then
+ begin
+  clock:=1000000;
+  S:=TapeSpansDragon(tape);
  end
  else exit;
  if Length(S)=0 then exit;
@@ -1229,6 +1362,209 @@ begin
  Result:=O.B;
 end;
 
+{-------------------------------------------------------------------------------
+MSX: the 2400 Hz tones give the speed (1200 or 2400 baud); after each tone, the
+bytes up to the next tone or silence are a block.
+-------------------------------------------------------------------------------}
+function MakeMSXCas(const E: TEdges;rate: Integer;var rep: TAudioReport): TAudioBytes;
+var
+ O      : TByteOut;
+ D      : array of Double;
+ nd,i,j,k,run,start,b,bits,inblock: Integer;
+ thr,sumS: Double;
+ function Short(x: Integer): Boolean;
+ begin
+  Result:=(x<nd)and(D[x]<thr)and(D[x]>thr*0.3);
+ end;
+ function Long(x: Integer): Boolean;
+ begin
+  Result:=(x<nd)and(D[x]>=thr)and(D[x]<thr*2.2);
+ end;
+ function ReadBit(var x: Integer): Integer;
+ begin
+  Result:=-1;
+  if Long(x)and Long(x+1) then begin inc(x,2); exit(0); end;
+  if Short(x)and Short(x+1)and Short(x+2)and Short(x+3) then begin inc(x,4); exit(1); end;
+ end;
+ procedure NewBlock;
+ var q: Integer;
+ begin
+  while(O.N mod 8)<>0 do BOPut(O,0);
+  for q:=0 to 7 do BOPut(O,MSXMarkA[q]);
+  inc(rep.Blocks);
+ end;
+begin
+ O.B:=nil; O.N:=0;
+ nd:=Length(E)-1;
+ if nd<1 then exit(nil);
+ SetLength(D,nd);
+ for i:=0 to nd-1 do D[i]:=(E[i+1].T-E[i].T)/rate*1000000;
+ thr:=312.5;
+ inblock:=0;
+ i:=0;
+ while i<nd do
+ begin
+  if D[i]>2500 then begin inblock:=0; inc(i); continue; end; //Silence
+  //A tone: a long run of short halves starts a block
+  if Short(i) then
+  begin
+   run:=0; sumS:=0;
+   while Short(i+run) do begin sumS:=sumS+D[i+run]; inc(run); end;
+   if run>=200 then
+   begin
+    thr:=sumS/run*1.5;
+    NewBlock;
+    inblock:=1;
+    inc(i,run);
+    continue;
+   end;
+  end;
+  if inblock=0 then begin inc(i); continue; end;
+  //A byte: start bit, 8 bits, a stop bit (the second may run into a tone)
+  start:=i;
+  if ReadBit(i)=0 then
+  begin
+   b:=0; bits:=0;
+   for k:=0 to 7 do
+   begin
+    j:=ReadBit(i);
+    if j<0 then break;
+    b:=b or(j shl k);
+    inc(bits);
+   end;
+   if(bits=8)and(ReadBit(i)=1)then
+   begin
+    BOPut(O,b);
+    j:=i;
+    if ReadBit(j)=1 then i:=j; //Second stop bit
+    continue;
+   end;
+   inc(rep.BadSums);
+  end;
+  i:=start+1;
+ end;
+ SetLength(O.B,O.N);
+ Result:=O.B;
+end;
+
+{-------------------------------------------------------------------------------
+Dragon/CoCo: whole waves (from whichever kind of edge gives the sharper
+lengths), long ones 0 and short ones 1, the threshold from the leaders (55: as
+many of each). Blocks are found by their sync byte after a leader.
+-------------------------------------------------------------------------------}
+function MakeDragonCas(const E: TEdges;rate: Integer;var rep: TAudioReport): TAudioBytes;
+var
+ O        : TByteOut;
+ W        : array of Double; //Whole waves, in microseconds
+ gap      : array of Boolean; //A silence before this wave
+ nw,i,k,first,bitn,t,len,sum,q,lead: Integer;
+ up       : Boolean;
+ thr,acc  : Double;
+ hist     : Word;
+ blk      : array[0..258] of Byte;
+ lastname : Boolean;
+ function GetBit(var x: Integer): Integer;
+ begin
+  Result:=-1;
+  if(x>=nw)or gap[x] then exit;
+  if W[x]>thr then Result:=0 else Result:=1;
+  //The threshold follows the speed: a short wave is near half a long one
+  inc(x);
+ end;
+ function GetByte(var x: Integer;var v: Byte): Boolean;
+ var q,bb: Integer;
+ begin
+  Result:=False;
+  v:=0;
+  for q:=0 to 7 do
+  begin
+   bb:=GetBit(x);
+   if bb<0 then exit;
+   v:=v or(bb shl q);
+  end;
+  Result:=True;
+ end;
+var
+ v: Byte;
+ ok: Boolean;
+begin
+ O.B:=nil; O.N:=0;
+ Result:=nil;
+ up:=Sharpness(E,True,rate,1000000)>=Sharpness(E,False,rate,1000000);
+ SetLength(W,2*Length(E)+2); SetLength(gap,2*Length(E)+2);
+ nw:=0; first:=-1;
+ for i:=0 to Length(E)-1 do
+  if E[i].Up=up then
+  begin
+   if first>=0 then
+   begin
+    W[nw]:=(E[i].T-E[first].T)/rate*1000000;
+    gap[nw]:=W[nw]>3000;
+    //A wave cut off by a silence: twice its first half (the silence then
+    //comes before the next wave)
+    if gap[nw]and(first+1<i)and((E[first+1].T-E[first].T)/rate*1000000<1500)then
+    begin
+     W[nw]:=2*(E[first+1].T-E[first].T)/rate*1000000;
+     gap[nw]:=False;
+     inc(nw);
+     W[nw]:=99999;
+     gap[nw]:=True;
+    end;
+    inc(nw);
+   end;
+   first:=i;
+  end;
+ thr:=625; //Between 417 (2400 Hz) and 833 (1200 Hz)
+ lastname:=False;
+ i:=0;
+ hist:=0;
+ bitn:=0;
+ while i<nw do
+ begin
+  if gap[i] then begin hist:=0; bitn:=0; inc(i); continue; end;
+  //Bits into a shift register, lowest bit first
+  if W[i]>thr then k:=0 else k:=1;
+  hist:=(hist shr 1)or(Word(k)shl 15);
+  inc(bitn);
+  inc(i);
+  //55 then 3C: a block
+  if(bitn>=16)and(hist=$3C55)then
+  begin
+   //The threshold from the waves of the leader just read
+   acc:=0;
+   for q:=Max(0,i-64) to i-17 do acc:=acc+W[q];
+   if i-17>Max(0,i-64) then thr:=acc/(i-17-Max(0,i-64)+1);
+   k:=i;
+   ok:=GetByte(k,v);
+   if ok then begin t:=v; ok:=GetByte(k,v); len:=v; end;
+   if ok and(t in[0,1,$FF])then
+   begin
+    sum:=t+len;
+    for q:=0 to len-1 do
+     if ok then begin ok:=GetByte(k,v); blk[q]:=v; inc(sum,v); end;
+    if ok then ok:=GetByte(k,v);
+    if ok then
+    begin
+     inc(rep.Blocks);
+     if(sum and $FF)<>v then inc(rep.BadSums);
+     //Out: a leader before a name block and the first data after it
+     if(t=0)or((t=1)and lastname)then lead:=128 else lead:=1;
+     for q:=1 to lead do BOPut(O,$55);
+     BOPut(O,$3C); BOPut(O,t); BOPut(O,len);
+     for q:=0 to len-1 do BOPut(O,blk[q]);
+     BOPut(O,v);
+     BOPut(O,$55);
+     lastname:=t=0;
+     i:=k;
+     hist:=0; bitn:=0;
+    end;
+   end;
+  end;
+ end;
+ SetLength(O.B,O.N);
+ Result:=O.B;
+end;
+
 function AudioToTape(const A: TAudio;target: TAudioTarget;ntsc,keepraw: Boolean;
                      var tape: TAudioBytes;var rep: TAudioReport): Boolean;
 var E: TEdges;
@@ -1248,6 +1584,8 @@ begin
   atSpectrum: tape:=MakeTZX(E,A.Rate,Length(A.Samples),False,keepraw,rep);
   atCPC   : tape:=MakeTZX(E,A.Rate,Length(A.Samples),True,keepraw,rep);
   atAcorn : tape:=MakeUEF(E,A.Rate,rep);
+  atMSX   : tape:=MakeMSXCas(E,A.Rate,rep);
+  atDragon: tape:=MakeDragonCas(E,A.Rate,rep);
  end;
  Result:=Length(tape)>0;
 end;
@@ -1258,6 +1596,8 @@ begin
   atSpectrum: Result:='.tzx';
   atCPC     : Result:='.cdt';
   atAcorn   : Result:='.uef';
+  atMSX,
+  atDragon  : Result:='.cas';
  else Result:='.tap';
  end;
 end;

@@ -47,12 +47,16 @@ done
 
 # Round trips of every kind of tape, through WAV and FLAC
 $A mkuef "$W/acorn.uef" >/dev/null || bad "make a UEF"
+# MSX and Dragon/CoCo tapes, made by castape.py
+mkdir -p "$W/cas"
+python3 tests/castape.py make-msx "$W/msx.cas" "$W/cas"
+python3 tests/castape.py make-dragon "$W/dragon.cas" "$W/cas"
 for x in "build/tap/c64pal.tap c64" "build/tap/c64ntsc.tap c64 ntsc" "build/tap/c64tt.tap c64" \
          "build/tap/vicpal.tap vic20" "build/tap/vicntsc.tap vic20 ntsc" \
          "build/tap/c16pal.tap c16" "build/tap/c16ntsc.tap c16 ntsc" \
          "build/tap/vice_c64pal.tap c64" "build/tap/vice_c16pal.tap c16" \
          "build/zx/zx.tzx spectrum" "build/zx/zx.tap spectrum" "build/zx/fuse.tap spectrum" \
-         "build/zx/cpc.cdt cpc" "$W/acorn.uef acorn"; do
+         "build/zx/cpc.cdt cpc" "$W/acorn.uef acorn" "$W/msx.cas msx" "$W/dragon.cas dragon"; do
  set -- $x
  $A roundtrip "$1" "$2" "$W" ${3:-} || status=1
 done
@@ -84,7 +88,8 @@ PY
 done
 
 # Damaged recordings
-for x in "build/tap/c64pal.tap c64 c64" "build/zx/zx.tzx spectrum zx" "build/zx/cpc.cdt cpc cpc" "$W/acorn.uef acorn acorn"; do
+for x in "build/tap/c64pal.tap c64 c64" "build/zx/zx.tzx spectrum zx" "build/zx/cpc.cdt cpc cpc" "$W/acorn.uef acorn acorn" \
+         "$W/msx.cas msx msx" "$W/dragon.cas dragon dragon"; do
  set -- $x
  for fx in "inv:vol -1" "fast:speed 1.04" "slow:speed 0.96" "lowpass:lowpass 3500 lowpass 3500" \
            "quiet:vol 0.05" "band:highpass 400 lowpass 4000 vol 0.7"; do

@@ -63,7 +63,8 @@ end;
 function Target(const s: String): TAudioTarget;
 begin
  case s of 'vic20': Result:=atVIC20; 'c16': Result:=atC16; 'spectrum': Result:=atSpectrum;
-  'cpc': Result:=atCPC; 'acorn': Result:=atAcorn; else Result:=atC64; end;
+  'cpc': Result:=atCPC; 'acorn': Result:=atAcorn; 'msx': Result:=atMSX;
+  'dragon': Result:=atDragon; else Result:=atC64; end;
 end;
 
 begin
