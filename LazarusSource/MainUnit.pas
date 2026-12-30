@@ -804,7 +804,7 @@ uses
   OpticalUI,TapeAudioUI,CBMToolsUI,AboutUnit,NewImageUnit,ImageDetailUnit,ProgressUnit,SearchUnit,
   CustomDialogueUnit,ErrorLogUnit,SettingsUnit,ImportSelectorUnit,
   PWordEditorUnit,AFSPartitionUnit,ChangeInterleaveUnit,CSVPrefUnit,
-  ImageReportUnit,FileDragOut,UnknownDiscUnit,TapeViewUnit,{$ENDIF}ConsoleAppUnit,DIMLang;
+  ImageReportUnit,FileDragOut,UnknownDiscUnit,TapeViewUnit,{$ENDIF}ConsoleAppUnit,DIMLang,BasicListing;
 
 const
  //Sort Files orders (the Tag of each menu item is the index)
@@ -10365,8 +10365,13 @@ begin
        HexDump[index].buffer[i]:=buffer[i];
       //And show it
       HexDump[index].Show;
+      //Which BASIC a program of this system would be in
+      HexDump[index].BasicDialect:=GuessBasicDialect(buffer,Image.MajorFormatNumber,
+                                    Image.MinorFormatNumber,Image.MSXDisc,
+                                    Image.Disc[dir].Entries[entry].Filetype);
       //Is it a BASIC file, or a text viewable file?
-      if(Image.Disc[dir].Entries[entry].ShortFileType='FFB')
+      if(HexDump[index].BasicDialect<>bdNone)
+      or(Image.Disc[dir].Entries[entry].ShortFileType='FFB')
       or(Image.Disc[dir].Entries[entry].ShortFileType='FFF')
       or(Image.Disc[dir].Entries[entry].ShortFileType='FEB')
       or(HexDump[index].IsBasicFile)

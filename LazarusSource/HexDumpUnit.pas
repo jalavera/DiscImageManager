@@ -25,7 +25,7 @@ interface
 
 uses
  Classes,SysUtils,{$IFNDEF DIMCONSOLE}Forms,Controls,Graphics,Dialogs,Grids,ExtCtrls,Buttons,
- StdCtrls,ComCtrls,IpHtml,SpriteFile,{$ENDIF}Global,StrUtils,DiscImage,Types;
+ StdCtrls,ComCtrls,IpHtml,SpriteFile,{$ENDIF}Global,StrUtils,DiscImage,Types,BasicListing;
 
 type
 
@@ -126,8 +126,14 @@ type
   formheight      : Integer;
 {$ENDIF}
   BasicTxtOutput  : TStringList;
+{$IFNDEF DIMCONSOLE}
+  cbDialect       : TComboBox;
+  procedure DialectChange(Sender: TObject);
+{$ENDIF}
  public
   buffer          : TDIByteArray;
+  BasicDialect    : TBasicDialect; //The BASIC of the system the file is from
+  function ShowListing(d: TBasicDialect): Boolean;
  end;
 
 var
@@ -137,7 +143,7 @@ implementation
 
 {$R *.lfm}
 
-uses MainUnit,ConsoleAppUnit;
+uses MainUnit,ConsoleAppUnit,DIMLang;
 
 { THexDumpForm }
 {$IFNDEF DIMCONSOLE}
@@ -1045,6 +1051,7 @@ begin
     5: linetxt:=' V';
    end;
    BasicViewer.Caption:='BBC BASIC'+linetxt;
+   if cbDialect<>nil then cbDialect.Visible:=False;
    //Change the colour
    BasicOutput.Color:=$FF0000;
    BasicOutput.Font.Color:=$FFFFFF;
@@ -1066,6 +1073,9 @@ begin
     for ptr:=0 to BasicTxtOutput.Count-1 do
      WriteLn(BasicTxtOutput[ptr]);
  end
+ else
+ //Another BASIC (Commodore, Spectrum, CPC, MSX, GW-BASIC, Dragon...)
+ if(BasicDialect<>bdNone)and ShowListing(BasicDialect) then
  else //Display as text file, if it is a text file
  if IsTextFile then
  begin
@@ -1111,7 +1121,99 @@ begin
  end;
 end;
 
+{-------------------------------------------------------------------------------
+ Shows a program of one of the other BASICs as a listing (False if the file is
+ not one)
+-------------------------------------------------------------------------------}
+function THexDumpForm.ShowListing(d: TBasicDialect): Boolean;
+var
+ L     : TBasicLines;
+ i,k   : Integer;
+ html,t: String;
+ {$IFNDEF DIMCONSOLE}
+ fs    : TStringStream;
+ dd    : TBasicDialect;
+ {$ENDIF}
+const
+ keywordstyle = 'style="color:#FFFF00;font-weight: bold"';
+ linenumstyle = 'style="color:#00FF00"';
+ quotestyle   = 'style="color:#00FFFF;font-style: italic"';
+ remstyle     = 'style="color:#C0C0C0;font-style: italic"';
+ function Esc(const x: String): String;
+ begin
+  Result:=StringReplace(x,'&','&amp;',[rfReplaceAll]);
+  Result:=StringReplace(Result,'<','&lt;',[rfReplaceAll]);
+  Result:=StringReplace(Result,'>','&gt;',[rfReplaceAll]);
+  Result:=StringReplace(Result,' ','&nbsp;',[rfReplaceAll]);
+ end;
+begin
+ Result:=ListBasic(buffer,d,L);
+ if not Result then exit;
+ BasicTxtOutput.Clear;
+ for i:=0 to High(L) do BasicTxtOutput.Add(BasicLineText(L[i]));
 {$IFNDEF DIMCONSOLE}
+ if MainForm.Fguiopen then
+ begin
+  fs:=TStringStream.Create('<html><head><meta charset="utf-8"><title>Basic Listing</title></head>');
+  fs.WriteString('<body style="background-color:#0000FF;color:#FFFFFF;font-family:monospace">');
+  for i:=0 to High(L) do
+  begin
+   html:='';
+   for k:=0 to High(L[i]) do
+   begin
+    t:=Esc(L[i][k].Text);
+    case L[i][k].Kind of
+     skKeyword: html:=html+'<span '+keywordstyle+'>'+t+'</span>';
+     skLineNum: html:=html+'<span '+linenumstyle+'>'+t+'</span>';
+     skString : html:=html+'<span '+quotestyle+'>'+t+'</span>';
+     skComment: html:=html+'<span '+remstyle+'>'+t+'</span>';
+    else        html:=html+t;
+    end;
+   end;
+   fs.WriteString(html+'<br>');
+  end;
+  fs.WriteString('</body></html>');
+  fs.Position:=0;
+  BasicOutput.Color:=$FF0000;
+  BasicOutput.Font.Color:=$FFFFFF;
+  BasicOutput.SetHtmlFromStream(fs);
+  fs.Free;
+  BasicViewer.Caption:=BasicDialectNames[d];
+  //The list of BASICs, to see the file as another one
+  if cbDialect=nil then
+  begin
+   cbDialect:=TComboBox.Create(Self);
+   cbDialect.Parent:=btnSaveBasic.Parent;
+   cbDialect.Style:=csDropDownList;
+   cbDialect.SetBounds(udFontSize.Left+udFontSize.Width+16,4,220,24);
+   for dd:=Succ(bdNone) to High(TBasicDialect) do cbDialect.Items.Add(BasicDialectNames[dd]);
+   cbDialect.OnChange:=@DialectChange;
+  end;
+  cbDialect.ItemIndex:=Ord(d)-1;
+  cbDialect.Visible:=True;
+  BasicDialect:=d;
+  BasicViewer.TabVisible:=True;
+  PageControl.ActivePage:=BasicViewer;
+  PageControlChange(nil);
+ end
+ else
+{$ENDIF}
+  for i:=0 to BasicTxtOutput.Count-1 do WriteLn(BasicTxtOutput[i]);
+end;
+
+{$IFNDEF DIMCONSOLE}
+procedure THexDumpForm.DialectChange(Sender: TObject);
+var d: TBasicDialect;
+begin
+ if cbDialect.ItemIndex<0 then exit;
+ d:=TBasicDialect(cbDialect.ItemIndex+1);
+ if not ShowListing(d) then
+ begin
+  ShowMessage(_T('This file is not a program of')+' '+BasicDialectNames[d]);
+  cbDialect.ItemIndex:=Ord(BasicDialect)-1;
+ end;
+end;
+
 {-------------------------------------------------------------------------------
  Displays a compatible image
 -------------------------------------------------------------------------------}

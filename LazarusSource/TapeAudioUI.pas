@@ -77,7 +77,9 @@ function IsTapeImage(Image: TDiscImage): Boolean;
 begin
  Result:=((Image.MajorFormatNumber=diCommodore)and(Image.MinorFormatNumber=6))
        or((Image.MajorFormatNumber=diSinclair)and(Image.MinorFormatNumber in[2,3,4]))
-       or(Image.MajorFormatNumber=diAcornUEF);
+       or(Image.MajorFormatNumber=diAcornUEF)
+       or(Image.MajorFormatNumber=diMSX)
+       or((Image.MajorFormatNumber=diDragon)and(Image.MinorFormatNumber=4));
 end;
 
 function TapeAudioCanExport(Image: TDiscImage): Boolean;
@@ -334,7 +336,7 @@ begin
   F.SetBounds(0,0,460,300);
   y:=12;
   F.rgTarget:=TRadioGroup.Create(F); F.rgTarget.Parent:=F;
-  F.rgTarget.SetBounds(12,y,250,172);
+  F.rgTarget.SetBounds(12,y,250,216);
   F.rgTarget.Caption:=_T('Machine');
   F.rgTarget.Items.Add('Commodore 64 (.tap)');
   F.rgTarget.Items.Add('VIC-20 (.tap)');
@@ -342,6 +344,8 @@ begin
   F.rgTarget.Items.Add('ZX Spectrum (.tzx)');
   F.rgTarget.Items.Add('Amstrad CPC (.cdt)');
   F.rgTarget.Items.Add('Acorn BBC Micro / Electron (.uef)');
+  F.rgTarget.Items.Add('MSX (.cas)');
+  F.rgTarget.Items.Add('Dragon / CoCo (.cas)');
   F.rgTarget.ItemIndex:=0;
   F.rgTarget.OnClick:=@F.TargetChange;
   F.rgVideo:=TRadioGroup.Create(F); F.rgVideo.Parent:=F;
@@ -350,7 +354,7 @@ begin
   F.rgVideo.Items.Add('PAL');
   F.rgVideo.Items.Add('NTSC');
   F.rgVideo.ItemIndex:=0;
-  inc(y,182);
+  inc(y,226);
   F.cbRaw:=TCheckBox.Create(F); F.cbRaw.Parent:=F;
   F.cbRaw.SetBounds(12,y,430,22);
   F.cbRaw.Caption:=_T('Keep the sound that is not a standard block (turbo loaders)');
@@ -408,9 +412,9 @@ begin
     tape:=MergeTZX(tapes,target=atCPC,fixed,still);
    end
    else
-   if target=atAcorn then
+   if target in[atAcorn,atMSX,atDragon] then
    begin
-    //Acorn: the recording with the fewest damaged blocks
+    //Acorn, MSX, Dragon: the recording with the fewest damaged blocks
     bestlost:=MaxInt;
     for i:=0 to Length(tapes)-1 do
     begin
@@ -466,7 +470,7 @@ begin
  srcs.Free;
  if target in[atC64,atVIC20,atC16] then
   msg:=Format(_T('%d pulses have been read from %.0f seconds of sound.'),[rep.Blocks,rep.Seconds])
- else if target=atAcorn then
+ else if target in[atAcorn,atMSX,atDragon] then
  begin
   msg:=Format(_T('%d blocks have been read from %.0f seconds of sound.'),[rep.Blocks,rep.Seconds]);
   if rep.BadSums>0 then
