@@ -890,13 +890,37 @@ begin
   end;
 end;
 
+//How unlike the two halves of the whole waves are, when the waves start at one
+//kind of edge (0: alike). Starting at the right edges, both halves of each wave
+//are of the same length; at the wrong ones, each "wave" is the second half of one
+//and the first of the next, which differ wherever a short and a longer pulse meet
+function Asymmetry(const E: TEdges;up: Boolean;rate: Integer): Double;
+var k,n: Integer; h1,h2,lim: Double;
+begin
+ Result:=0;
+ n:=0;
+ lim:=rate*0.002; //(halves of up to 2 ms: no silences)
+ for k:=0 to Length(E)-3 do
+  if(E[k].Up=up)and(E[k+1].Up<>up)and(E[k+2].Up=up)then
+  begin
+   h1:=E[k+1].T-E[k].T;
+   h2:=E[k+2].T-E[k+1].T;
+   if(h1>0)and(h2>0)and(h1<lim)and(h2<lim)then
+   begin
+    Result:=Result+Abs(h1-h2)/(h1+h2);
+    inc(n);
+   end;
+  end;
+ if n>0 then Result:=Result/n else Result:=1;
+end;
+
 function MakeCBMTap(const E: TEdges;rate: Integer;platform: Byte;ntsc: Boolean;
                     var rep: TAudioReport): TAudioBytes;
 var
  up   : Boolean;
  half,prev: Double;
  O    : TByteOut;
- clock: Double;
+ clock,a1,a2: Double;
  k,first: Integer;
  c    : Cardinal;
  v    : Byte;
@@ -949,10 +973,13 @@ begin
  else
  begin
   //Whole waves start at the rising or at the falling edges, depending on how
-  //the recording was wired: the right ones give clean lengths (the others mix
-  //the halves of two waves), so the sharper set is taken
-  if Sharpness(E,True,rate,clock)>=Sharpness(E,False,rate,clock) then up:=True
-  else up:=False;
+  //the recording was wired: the right ones have two halves alike (the others
+  //mix the halves of two waves). Only when both look the same (a recording
+  //much out of shape), the set whose lengths are sharper is taken
+  a1:=Asymmetry(E,True,rate);
+  a2:=Asymmetry(E,False,rate);
+  if Abs(a1-a2)>0.02 then up:=a1<a2
+  else up:=Sharpness(E,True,rate,clock)>=Sharpness(E,False,rate,clock);
   first:=-1;
   for k:=0 to Length(E)-1 do
    if E[k].Up=up then
