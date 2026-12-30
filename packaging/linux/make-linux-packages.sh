@@ -3,11 +3,13 @@
 #  - DiscImageManager-linux-<cpu>-<version>.tar.gz  (the program, to run anywhere)
 #  - discimagemanager_<version>_<arch>.deb           (to install on Ubuntu, Mint,
 #    Debian... with the menu entry and the icon)
-# Usage: make-linux-packages.sh <program> <version> <amd64|arm64> <folder for them>
+# Usage: make-linux-packages.sh <program> <version> <amd64|arm64> <folder for them> [DIMConsole]
+# (DIMConsole, the console and its command line, goes in too if it is given:
+#  as dimconsole in the .deb)
 # Needs dpkg-deb (any Debian or Ubuntu has it). The program needs glibc 2.34 or
 # later when built on Ubuntu 24.04: Ubuntu 22.04, Debian 12, Mint 21 and later.
 set -e
-BIN="$1"; VER="$2"; ARCH="$3"; OUT="$4"
+BIN="$1"; VER="$2"; ARCH="$3"; OUT="$4"; CON="$5"
 [ -f "$BIN" ] && [ -n "$VER" ] && [ -n "$ARCH" ] && [ -n "$OUT" ] || { echo "Usage: $0 <program> <version> <amd64|arm64> <folder>"; exit 1; }
 HERE=$(cd "$(dirname "$0")" && pwd)
 case "$ARCH" in amd64) CPU=x86_64;; arm64) CPU=aarch64;; *) CPU=$ARCH;; esac
@@ -20,6 +22,7 @@ trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/tar/DiscImageManager"
 install -m 755 "$BIN" "$W/tar/DiscImageManager/DiscImageManager"
 cp "$HERE/discimagemanager.png" "$W/tar/DiscImageManager/"
+[ -n "$CON" ] && install -m 755 "$CON" "$W/tar/DiscImageManager/DIMConsole"
 tar -C "$W/tar" -czf "$OUT/DiscImageManager-linux-$CPU-$VER.tar.gz" DiscImageManager
 
 # The .deb
@@ -28,6 +31,10 @@ mkdir -p "$D/DEBIAN" "$D/usr/lib/discimagemanager" "$D/usr/bin" \
          "$D/usr/share/applications" "$D/usr/share/icons/hicolor/256x256/apps"
 install -m 755 "$BIN" "$D/usr/lib/discimagemanager/DiscImageManager"
 ln -s ../lib/discimagemanager/DiscImageManager "$D/usr/bin/discimagemanager"
+if [ -n "$CON" ]; then
+  install -m 755 "$CON" "$D/usr/lib/discimagemanager/DIMConsole"
+  ln -s ../lib/discimagemanager/DIMConsole "$D/usr/bin/dimconsole"
+fi
 install -m 644 "$HERE/discimagemanager.png" "$D/usr/share/icons/hicolor/256x256/apps/discimagemanager.png"
 cat > "$D/usr/share/applications/discimagemanager.desktop" <<DESKTOP
 [Desktop Entry]

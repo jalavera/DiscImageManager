@@ -28,12 +28,16 @@ uses
  cthreads,cwstring,
  {$ENDIF}
  Classes,
- MainUnit,DiscImage,DiscImageHelper,ConsoleAppUnit
+ MainUnit,DiscImage,DiscImageHelper,ConsoleAppUnit,DIMConvert
  { you can add units after this };
 
 {$R *.res}
 
+var
+ code: Integer=0;
 begin
+ //convert, list, help: done here, with no console (and an exit code)
+ if RunCommandLine(code) then Halt(code);
  {$IFDEF Windows}
  IsConsole:=False;
  {$ENDIF}

@@ -195,7 +195,7 @@
             <LinkSmart Value="True"/>
             <Options>
               <Win32>
-                <GraphicApplication Value="True"/>
+                <GraphicApplication Value="False"/>
               </Win32>
             </Options>
           </Linking>
@@ -230,7 +230,7 @@
             <LinkSmart Value="True"/>
             <Options>
               <Win32>
-                <GraphicApplication Value="True"/>
+                <GraphicApplication Value="False"/>
               </Win32>
             </Options>
           </Linking>

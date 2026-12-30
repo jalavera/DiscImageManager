@@ -25,11 +25,15 @@ jobs:
           with-cache: true
       - name: Build Win64
         working-directory: LazarusSource
-        run: lazbuild -B --bm="Release Windows 64 bit" DiscImageManager.lpi
+        run: |
+          lazbuild -B --bm="Release Windows 64 bit" DiscImageManager.lpi
+          lazbuild -B --bm="Release Windows 64 bit" DIMConsole.lpi
       - uses: actions/upload-artifact@v5
         with:
           name: DiscImageManager-win64
-          path: LazarusSource/lib/Release/x86_64-win64/DiscImageManager.exe
+          path: |
+            LazarusSource/lib/Release/x86_64-win64/DiscImageManager.exe
+            LazarusSource/libconsole/Release/x86_64-win64/DIMConsole.exe
           if-no-files-found: error
 
   windows32:
@@ -62,11 +66,17 @@ jobs:
       - name: Build Win32
         working-directory: LazarusSource
         shell: pwsh
-        run: '& $env:LAZBUILD -B --bm="Release Windows 32 bit" DiscImageManager.lpi'
+        run: |
+          & $env:LAZBUILD -B --bm="Release Windows 32 bit" DiscImageManager.lpi
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $env:LAZBUILD -B --bm="Release Windows 32 bit" DIMConsole.lpi
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v5
         with:
           name: DiscImageManager-win32
-          path: LazarusSource/lib/Release/i386-win32/DiscImageManager.exe
+          path: |
+            LazarusSource/lib/Release/i386-win32/DiscImageManager.exe
+            LazarusSource/libconsole/Release/i386-win32/DIMConsole.exe
           if-no-files-found: error
 
   # macOS machines are often not available on GitHub: the release does not wait
@@ -93,11 +103,15 @@ jobs:
         run: |
           lazbuild -B --ws=cocoa --bm="Release macOS 64 bit" DiscImageManager.lpi
           mv lib/Release/x86_64-darwin/DiscImageManager ../DIM-x86_64
+          lazbuild -B --bm="Release macOS 64 bit" DIMConsole.lpi
+          mv libconsole/Release/x86_64-darwin/DIMConsole ../DIMConsole-x86_64
       - name: Build macOS Apple Silicon (aarch64)
         working-directory: LazarusSource
         run: |
           lazbuild -B --ws=cocoa --compiler=/usr/local/bin/fpc --opt=-k-ld_classic --bm="Release macOS ARM" DiscImageManager.lpi
           mv lib/Release/aarch64-darwin/DiscImageManager ../DIM-arm64
+          lazbuild -B --compiler=/usr/local/bin/fpc --opt=-k-ld_classic --bm="Release macOS ARM" DIMConsole.lpi
+          mv libconsole/Release/aarch64-darwin/DIMConsole ../DIMConsole-arm64
       - name: Make app bundles
         run: |
           for arch in x86_64 arm64; do
@@ -126,16 +140,25 @@ jobs:
           PLIST
             codesign --force --deep -s - "$app"
             ditto -c -k --keepParent "$app" "DiscImageManager-macOS-$arch.zip"
+            # The console (and its command line: convert, list)
+            mkdir -p "con-$arch"
+            cp "DIMConsole-$arch" "con-$arch/DIMConsole"
+            codesign --force -s - "con-$arch/DIMConsole"
+            ditto -c -k "con-$arch" "DIMConsole-macOS-$arch.zip"
           done
       - uses: actions/upload-artifact@v5
         with:
           name: DiscImageManager-macOS-x86_64
-          path: DiscImageManager-macOS-x86_64.zip
+          path: |
+            DiscImageManager-macOS-x86_64.zip
+            DIMConsole-macOS-x86_64.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@v5
         with:
           name: DiscImageManager-macOS-arm64
-          path: DiscImageManager-macOS-arm64.zip
+          path: |
+            DiscImageManager-macOS-arm64.zip
+            DIMConsole-macOS-arm64.zip
           if-no-files-found: error
 
   # Linux, built on Ubuntu 24.04 (the program needs glibc 2.34: it runs on
@@ -170,8 +193,9 @@ jobs:
         run: |
           if [ "${{ matrix.arch }}" = amd64 ]; then bm="Release Linux 64 bit"; else bm="Release Linux ARM 64 bit"; fi
           lazbuild -B --ws=gtk2 --bm="$bm" DiscImageManager.lpi
+          lazbuild -B --bm="$bm" DIMConsole.lpi
       - name: Make the packages
-        run: bash packaging/linux/make-linux-packages.sh LazarusSource/lib/Release/${{ matrix.cpu }}-linux/DiscImageManager 1.6.${{ github.run_number }} ${{ matrix.arch }} out
+        run: bash packaging/linux/make-linux-packages.sh LazarusSource/lib/Release/${{ matrix.cpu }}-linux/DiscImageManager 1.6.${{ github.run_number }} ${{ matrix.arch }} out LazarusSource/libconsole/Release/${{ matrix.cpu }}-linux/DIMConsole
       - uses: actions/upload-artifact@v5
         with:
           name: DiscImageManager-linux-${{ matrix.arch }}
@@ -189,8 +213,8 @@ jobs:
       - name: Package files
         run: |
           cd dist
-          zip -j DiscImageManager-win64.zip DiscImageManager-win64/DiscImageManager.exe
-          zip -j DiscImageManager-win32.zip DiscImageManager-win32/DiscImageManager.exe
+          zip -j DiscImageManager-win64.zip $(find DiscImageManager-win64 -name '*.exe')
+          zip -j DiscImageManager-win32.zip $(find DiscImageManager-win32 -name '*.exe')
           mv DiscImageManager-macOS-x86_64/*.zip . 2>/dev/null || echo "(no macOS Intel build this time)"
           mv DiscImageManager-macOS-arm64/*.zip . 2>/dev/null || echo "(no macOS ARM build this time)"
           mv DiscImageManager-linux-amd64/* . 2>/dev/null || echo "(no Linux x86_64 build this time)"
