@@ -22,7 +22,7 @@ Tapes as sound, and sound as tapes.
 interface
 
 uses
- Classes, SysUtils, Math, md5, zstream;
+ Classes, SysUtils, Math, md5, zstream, XZ;
 
 type
  TAudioSamples = array of SmallInt;
@@ -30,7 +30,7 @@ type
   Rate   : Integer;        //Samples per second
   Samples: TAudioSamples;  //One channel
  end;
- TAudioBytes = array of Byte;
+ TAudioBytes = TBytes;
  //A stretch of the tape signal: a level held for a time (in clock cycles)
  TTapeLevel = (tlLow,tlHigh,tlSilent);
  TTapeSpan = record
@@ -53,6 +53,7 @@ function AudioLoad(const filename: String;var A: TAudio;var err: String): Boolea
 function AudioSaveWAV(const filename: String;const A: TAudio;bits: Integer=16): Boolean;
 function AudioSaveFLAC(const filename: String;const A: TAudio): Boolean;
 function AudioSave(const filename: String;const A: TAudio;bits: Integer=16): Boolean;
+function AudioFileName(const filename,ending: String): String;
 
 //Tapes into sound
 function TapeSpansCBM(const tap: TAudioBytes;var clock: Double): TTapeSpans;
@@ -837,24 +838,64 @@ end;
  Sound files: by their content
 ===============================================================================}
 function AudioLoad(const filename: String;var A: TAudio;var err: String): Boolean;
-var b: TAudioBytes;
+var b,x: TAudioBytes;
 begin
  Result:=False;
  err:='';
  if not ReadFileBytes(filename,b) then begin err:='cannot read the file'; exit; end;
+ //Compressed with xz (.wav.xz, .flac.xz): what is inside
+ if IsXZ(b) then
+ begin
+  if not XZDecompress(b,x,err) then begin err:='xz: '+err; exit; end;
+  b:=x;
+ end;
  if(Length(b)>12)and(b[0]=Ord('R'))and(b[1]=Ord('I'))and(b[2]=Ord('F'))and(b[3]=Ord('F'))
  and(b[8]=Ord('W'))and(b[9]=Ord('A'))and(b[10]=Ord('V'))and(b[11]=Ord('E'))then
   Result:=WAVLoad(b,A,err)
  else
  if(Length(b)>42)and(b[0]=Ord('f'))and(b[1]=Ord('L'))and(b[2]=Ord('a'))and(b[3]=Ord('C'))then
   Result:=FLACLoad(b,A,err)
- else err:='only WAV and FLAC files can be read';
+ else err:='only WAV and FLAC files (or those compressed with xz) can be read';
 end;
 
+//The sound file, by the name's ending: .wav, .flac, .wav.xz or .flac.xz (these
+//compressed with xz as much as it can be)
 function AudioSave(const filename: String;const A: TAudio;bits: Integer=16): Boolean;
+var lname,tmp: String; b,x: TAudioBytes;
 begin
- if LowerCase(ExtractFileExt(filename))='.flac' then Result:=AudioSaveFLAC(filename,A)
+ lname:=LowerCase(filename);
+ if RightStr(lname,3)='.xz' then
+ begin
+  Result:=False;
+  tmp:=GetTempFileName(GetTempDir,'dimxz');
+  try
+   if RightStr(lname,8)='.flac.xz' then Result:=AudioSaveFLAC(tmp,A)
+   else Result:=AudioSaveWAV(tmp,A,bits);
+   if Result then Result:=ReadFileBytes(tmp,b);
+   if Result then Result:=XZCompress(b,x);
+   if Result then Result:=WriteFileBytes(filename,x,Length(x));
+  finally
+   DeleteFile(tmp);
+  end;
+ end
+ else if ExtractFileExt(lname)='.flac' then Result:=AudioSaveFLAC(filename,A)
  else Result:=AudioSaveWAV(filename,A,bits);
+end;
+
+//A name with the sound ending wanted (.wav, .flac, .wav.xz or .flac.xz) in place
+//of any of these it has
+function AudioFileName(const filename,ending: String): String;
+const Ends: array[0..4] of String=('.wav.xz','.flac.xz','.wav','.flac','.xz');
+var i: Integer;
+begin
+ Result:=filename;
+ for i:=0 to High(Ends) do
+  if LowerCase(RightStr(Result,Length(Ends[i])))=Ends[i] then
+  begin
+   Result:=LeftStr(Result,Length(Result)-Length(Ends[i]));
+   break;
+  end;
+ Result:=Result+ending;
 end;
 
 {$I TapeAudioTape.inc}

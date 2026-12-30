@@ -143,9 +143,9 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 - **Eines → Blocs i polsos de la cinta**, com a Commodore: llista de blocs, gràfica dels polsos amb les llargades de la ROM, extreure i inserir blocs, moure'ls i compactar la cinta.
 
 ### Cintes com a so (.wav i .flac)
-- **Eines → Desa la cinta com a so**: una cinta de Commodore (.tap, o un disc o un .t64, que primer es passa a cinta per al C64, el VIC-20 o el C16/Plus/4, en PAL o NTSC), de Spectrum (.tap, .tzx) o d'Amstrad CPC (.cdt) es desa com a enregistrament WAV o FLAC, a 22.050, 44.100, 48.000 o 96.000 mostres per segon.
+- **Eines → Desa la cinta com a so**: una cinta de Commodore (.tap, o un disc o un .t64, que primer es passa a cinta per al C64, el VIC-20 o el C16/Plus/4, en PAL o NTSC), de Spectrum (.tap, .tzx) o d'Amstrad CPC (.cdt) es desa com a enregistrament WAV o FLAC, tal qual o comprimit amb xz (`.wav.xz`, `.flac.xz`), a 22.050, 44.100, 48.000 o 96.000 mostres per segon. Comprimit amb xz, un enregistrament de cinta ocupa una desena part i no es perd res.
   - Es generen tots els blocs TZX que fan so: estàndard, turbo, to pur, seqüències de polsos, dades pures, enregistrament directe, CSW, dades generalitzades, pauses i bucles.
-- **Eines → Llegeix una cinta d'un enregistrament de so**: un WAV (PCM de 8, 16, 24 o 32 bits, o de coma flotant, en mono o estèreo) o un FLAC es converteix en cinta:
+- **Eines → Llegeix una cinta d'un enregistrament de so**: un WAV (PCM de 8, 16, 24 o 32 bits, o de coma flotant, en mono o estèreo) o un FLAC, també comprimits amb xz (`.wav.xz`, `.flac.xz`), es converteix en cinta:
   - **Commodore** (C64, VIC-20, C16/Plus/4): cada ona es desa tal com és en un .tap, i així també es conserven els carregadors turbo; DIM hi troba després els arxius. Si l'enregistrament té la polaritat invertida, ho detecta sol.
   - **Spectrum** (.tzx) i **Amstrad CPC** (.cdt): els blocs amb to pilot, sincronia i dades es llegeixen com a blocs estàndard o turbo, amb les durades mesurades, i se'n comproven la suma de verificació (Spectrum) o el CRC de cada segment (CPC). El so que no és un bloc estàndard es pot conservar tal com és (com a seqüències de polsos), perquè no es perdi cap carregador especial.
   - La lectura s'adapta al volum de l'enregistrament i aguanta soroll, filtres, polaritat invertida i diferències de velocitat d'un 4 %.
@@ -154,6 +154,7 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 - **Diversos enregistraments de la mateixa cinta:** si se'n trien uns quants alhora, DIM els combina. A Spectrum i CPC agafa de cada enregistrament els blocs que estan bé; a Commodore i Acorn es queda amb l'enregistrament que té menys errors.
 - **Eines → Reprodueix la cinta:** fa sonar la cinta per la sortida de so, per carregar-la en una màquina real o en un emulador que llegeixi del micròfon. Una finestra mostra l'ona que sona en aquell moment i una barra de temps per saltar a qualsevol punt de la cinta, amb els botons Pausa i Atura.
 - El FLAC el llegeix i l'escriu DIM mateix (sense cap biblioteca externa): tots els tipus de FLAC, amb qualsevol nombre de bits i de canals.
+- L'xz també el llegeix i l'escriu DIM mateix: llegeix els arxius de l'`xz` (qualsevol nivell) i n'escriu de compatibles, a la màxima compressió que sap fer (molt a prop de `xz -9e`).
 - No cal ffmpeg ni cap altre programa.
 
 ### CD, DVD i Blu-ray (.iso, .bin/.cue)
