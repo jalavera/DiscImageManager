@@ -11,7 +11,7 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 
 ### General
 - **Interfície en català i en anglès**, amb un menú per triar l'idioma.
-- **Compilació automàtica** amb GitHub Actions per a Windows 64 bits, Windows 32 bits, macOS Intel i macOS Apple Silicon. Cada compilació de `main` publica una release.
+- **Compilació automàtica** amb GitHub Actions per a Windows 64 bits, Windows 32 bits, macOS Intel i macOS Apple Silicon. Cada compilació de `main` publica una release. La release no espera les màquines de macOS: si el GitHub no en troba cap a temps, es publica igualment amb les versions de Windows (les de macOS es poden compilar al Mac amb un script).
 - **Proves automàtiques** (flux de treball "Test images"): imatges FAT, Commodore (també carregades amb l'emulador VICE), contenidors de disquet i cintes. Es fan a Linux i a Windows 32 bits.
 - **Desa com a:** l'extensió que es proposa al nom segueix el tipus d'imatge triat.
 - **Arrossegar arxius** de la llista cap al Finder o l'Explorador.
@@ -42,10 +42,17 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 - **Finestra per a discs sense sistema de fitxers reconegut.** Mostra les pistes i els sectors, amb les marques d'esborrat, d'error de dades i de no llegit, i el contingut de cada sector en hexadecimal. Permet desar el disc com a .img, .imd o .cfi. També funciona amb imatges .img de les mides habituals de disquet.
 - **Reconstrucció del sector d'arrencada.** Si un disquet té la FAT i el directori sencers però el sector d'arrencada està malmès o substituït (per un carregador propi, una protecció o un virus), DIM pot posar-hi un sector d'arrencada nou a partir del byte de mitjà de la FAT, i el disc torna a mostrar els arxius. Si s'arrenca amb aquest disc, diu "Disc sense sistema".
 
-### Commodore: discs (.d64, .d71, .d81)
+### Commodore: discs (.d64, .g64, .d71, .d81)
 - **Escriptura segura:** afegir, reemplaçar, esborrar, reanomenar i extreure arxius. El BAM i el directori es mantenen correctes, i les imatges continuen funcionant amb VICE (XVIC, X64…) i altres emuladors.
 - **Carpetes a les imatges .d81**, com a particions del 1581.
 - **Desar com a** .d64, .d71, .d81, .t64 o .prg solts.
+- **Imatges .g64** (els bits GCR de cada pista del 1541, com les fa VICE): s'obren com un .d64, i els sectors que no es poden llegir es marquen amb el codi d'error del .d64. En desar-la com a .g64, les pistes es conserven tal com eren (i, per tant, les proteccions anticòpia) i només es tornen a escriure els sectors que han canviat. Un .d64 també es pot desar com a .g64 nou.
+- **Noms amb gràfics PETSCII:** DIM dibuixa ell mateix els caràcters gràfics als noms (com VICE o DirMaster), sense dependre de cap font. **Visualitza → Noms de Commodore en minúscules** mostra els noms amb el joc de caràcters alternatiu (minúscules i majúscules).
+- **Eines → Edita el nom amb caràcters PETSCII:** un teclat amb tots els caràcters PETSCII per posar noms d'arxiu i de disc amb gràfics.
+- **Ordre del directori:** pujar i baixar arxius (Ctrl+Maj+Amunt/Avall) i **inserir línies separadores** (entrades DEL de zero blocs, com les dels menús de DirMaster). La desfragmentació les conserva.
+- **Eines → Valida el disc:** segueix les cadenes de tots els arxius (també REL, GEOS i particions del 1581) i avisa de sectors compartits, cadenes trencades, nombres de blocs equivocats i blocs perduts o ocupats al BAM. **Repara la BAM** la torna a fer a partir dels arxius, com el `VALIDATE` de la unitat de disc.
+- **Lectura més tolerant:** s'obren discs amb el directori o el BAM una mica fora del normal, que VICE i DirMaster també obren.
+- **Cerca:** els noms amb gràfics també es mostren i es troben a la finestra de cerca.
 - **Memòria dels .prg:** a la columna d'atributs es veu per a quina màquina és cada programa:
 
   | Etiqueta | Màquina | Adreça de càrrega |
@@ -97,7 +104,11 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
   - **Commodore** (C64, VIC-20, C16/Plus/4): cada ona es desa tal com és en un .tap, i així també es conserven els carregadors turbo; DIM hi troba després els arxius. Si l'enregistrament té la polaritat invertida, ho detecta sol.
   - **Spectrum** (.tzx) i **Amstrad CPC** (.cdt): els blocs amb to pilot, sincronia i dades es llegeixen com a blocs estàndard o turbo, amb les durades mesurades, i se'n comproven la suma de verificació (Spectrum) o el CRC de cada segment (CPC). El so que no és un bloc estàndard es pot conservar tal com és (com a seqüències de polsos), perquè no es perdi cap carregador especial.
   - La lectura s'adapta al volum de l'enregistrament i aguanta soroll, filtres, polaritat invertida i diferències de velocitat d'un 4 %.
+- **Acorn BBC Micro i Electron (.uef):** les cintes es desen com a so i es llegeixen d'un enregistrament (1.200 baud, amb el CRC de cada bloc), també els .uef comprimits. (Correcció: abans tots els .uef s'obrien buits.)
+- **Diversos enregistraments de la mateixa cinta:** si se'n trien uns quants alhora, DIM els combina. A Spectrum i CPC agafa de cada enregistrament els blocs que estan bé; a Commodore i Acorn es queda amb l'enregistrament que té menys errors.
+- **Eines → Reprodueix la cinta:** fa sonar la cinta per la sortida de so, per carregar-la en una màquina real o en un emulador que llegeixi del micròfon.
 - El FLAC el llegeix i l'escriu DIM mateix (sense cap biblioteca externa): tots els tipus de FLAC, amb qualsevol nombre de bits i de canals.
+- No cal ffmpeg ni cap altre programa.
 
 ### CD, DVD i Blu-ray (.iso, .bin/.cue)
 - **Imatges de qualsevol mida** (CD, DVD, Blu-ray, Ultra HD Blu-ray): no es carreguen a la memòria, es llegeixen de l'arxiu a mesura que cal.

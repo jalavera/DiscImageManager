@@ -39,6 +39,8 @@ jobs:
           fpc -FuLazarusSource -FEbuild tests/c64test.lpr
           ./build/c64test build/c64
           bash tests/c64check.sh build/c64
+          fpc -FuLazarusSource -FEbuild tests/cbmtest.lpr
+          bash tests/cbmcheck.sh build/cbm
       - name: ImageDisk, Teledisk and CFI floppy images
         run: |
           fpc -FuLazarusSource -FEbuild tests/cttest.lpr

@@ -514,7 +514,9 @@ type
   FTapBlocks    : TTapBlockList;//  the blocks of the tape
   FTapCyc       : TTapCardinals;//  length of each pulse (cycles) (whole waves)
   FTapPOfs      : TTapCardinals;//  where each pulse is in the file
-  FCtKind       : Byte;         //Opened from a container: 0 none, 1 IMD, 2 TD0, 3 CFI
+  FCtKind       : Byte;         //Opened from a container: 0 none, 1 IMD, 2 TD0, 3 CFI, 4 G64
+  FG64Orig      : TDIByteArray; //G64: the file as it was opened
+  FG64Pos       : array of array of Integer; //  where the data block of each sector is (bits)
   FCtTracks     : TCtTrackList; //Tracks and sectors of that container
   FCtComment    : String;       //IMD/TD0 comment
   FCtRawLen     : Int64;        //Length of the raw image made from it
@@ -901,12 +903,14 @@ type
   function CtDecodeIMD: Boolean;
   function CtDecodeTD0: Boolean;
   function CtDecodeCFI: Boolean;
+  function CtDecodeG64: Boolean;
   procedure CtAssemble;
   function CtGeometry(var tracks: TCtTrackList;var tracklen: Cardinal): Boolean;
   procedure CtCheckUnknown;
   function CtGuessDOS(var shift: Boolean): Integer;
   function CtEncodeIMD: TDIByteArray;
   function CtEncodeCFI: TDIByteArray;
+  function CtEncodeG64: TDIByteArray;
   //Commodore TAP files (raw tape)
   function CDRIsTap: Boolean;
   function ID_TAP: Boolean;

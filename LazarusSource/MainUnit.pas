@@ -5893,7 +5893,8 @@ begin
                    +_T('Tape recording')+' C64 NTSC (*.tap)|*.tap|'
                    +_T('Tape recording')+' C16, Plus/4 PAL (*.tap)|*.tap|'
                    +_T('Tape recording')+' C16, Plus/4 NTSC (*.tap)|*.tap|'
-                   +_T('Tape recording')+' C64 Turbo Tape (*.tap)|*.tap';
+                   +_T('Tape recording')+' C64 Turbo Tape (*.tap)|*.tap|'
+                   +'Commodore 1541 GCR (*.g64)|*.g64';
   case Image.MinorFormatNumber of
    1,4: index:=2;
    2  : index:=3;
@@ -5901,6 +5902,7 @@ begin
    6  : index:=TapFilter; //TAP: the one for its machine
   else  index:=1;
   end;
+  if Image.ContainerExt='g64' then index:=12;
  end;
  //Spectrum/Amstrad: any of the discs or tapes
  if Image.MajorFormatNumber=diSinclair then
@@ -5961,6 +5963,16 @@ begin
   if Image.MajorFormatNumber=diCommodore then
   begin
    ext:=LowerCase(ExtractFileExt(SaveImage.FileName));
+   //G64: the GCR of a 1541 disc (the tracks it came from, or standard ones)
+   if ext='.g64' then
+   begin
+    if Image.MinorFormatNumber<>0 then
+     ReportError(_T('Only a 1541 disc (D64) can be saved as a G64'))
+    else
+     if Image.SaveToFile(SaveImage.FileName) then HasChanged:=False
+     else ReportError(_T('Could not save')+' "'+SaveImage.FileName+'"');
+    exit;
+   end;
    target:=-1;
    if ext='.d64' then target:=0;
    if ext='.d71' then target:=1;
