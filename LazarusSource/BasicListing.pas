@@ -37,7 +37,10 @@ const
   'Sinclair BASIC','Locomotive BASIC','MSX BASIC','GW-BASIC',
   'Dragon BASIC','Color BASIC (CoCo)');
 
-function ListBasic(const b: TDIByteArray;d: TBasicDialect;var L: TBasicLines): Boolean;
+function ListBasic(const b: TDIByteArray;d: TBasicDialect;var L: TBasicLines;
+                   shifted: Boolean=False): Boolean;
+function CBMShiftedProgram(const b: TDIByteArray): Boolean;
+function IsCBMDialect(d: TBasicDialect): Boolean;
 function GuessBasicDialect(const b: TDIByteArray;major: Word;minor: Byte;msx: Boolean;
                            const filetype: String): TBasicDialect;
 function BasicLineText(const line: TBasicLine): String;
@@ -300,7 +303,7 @@ begin
  if Result='' then Result:='{$'+IntToHex(c,2)+'}';
 end;
 
-function ListCBM(const b: TDIByteArray;d: TBasicDialect;var O: TOut): Boolean;
+function ListCBM(const b: TDIByteArray;d: TBasicDialect;var O: TOut;shifted: Boolean): Boolean;
 var p,load,link,num,n,lines,prevnum: Integer; c,t: Byte; q,ended: Boolean; kw: String;
 begin
  Result:=False;
@@ -347,13 +350,18 @@ begin
    end;
    if kw<>'' then
    begin
+    //In the other set (lower and upper case) the keywords are in lower case
+    if shifted and(kw[1]<>'{')then kw:=LowerCase(kw);
     if kw='{pi}' then Put(O,skText,PetChar($FF,False)) else Put(O,skKeyword,kw);
     if c=$8F then //REM: the rest as it is listed (tokens still listed)
     begin
      while(p<Length(b))and(b[p]<>0)do
      begin
       c:=b[p]; inc(p);
-      if(c>=$80)and(c<=$CB)then Put(O,skComment,CBM2[c])
+      if(c>=$80)and(c<=$CB)then
+      begin
+       if shifted then Put(O,skComment,LowerCase(CBM2[c])) else Put(O,skComment,CBM2[c]);
+      end
       else Put(O,skComment,PetChar(c,True));
      end;
     end;
@@ -808,14 +816,25 @@ end;
 {-------------------------------------------------------------------------------
 Public
 -------------------------------------------------------------------------------}
-function ListBasic(const b: TDIByteArray;d: TBasicDialect;var L: TBasicLines): Boolean;
-var O: TOut;
+function ListBasic(const b: TDIByteArray;d: TBasicDialect;var L: TBasicLines;
+                   shifted: Boolean=False): Boolean;
+var O: TOut; was: Boolean;
 begin
  O.L:=nil; O.cur:=nil;
  Result:=False;
  try
   case d of
-   bdCBM2,bdCBM35,bdCBM7: Result:=ListCBM(b,d,O);
+   bdCBM2,bdCBM35,bdCBM7:
+    begin
+     //The characters as in the set chosen (PetPlainText follows PetShifted)
+     was:=PetShifted;
+     PetShifted:=shifted;
+     try
+      Result:=ListCBM(b,d,O,shifted);
+     finally
+      PetShifted:=was;
+     end;
+    end;
    bdSpectrum : Result:=ListZX(b,O);
    bdCPC      : Result:=ListCPC(b,O);
    bdMSX      : Result:=ListMS(b,True,O);
@@ -830,6 +849,28 @@ begin
  end;
  if Length(O.cur)>0 then EndLine(O);
  L:=O.L;
+end;
+
+function IsCBMDialect(d: TBasicDialect): Boolean;
+begin
+ Result:=d in[bdCBM2,bdCBM35,bdCBM7];
+end;
+
+//Does a Commodore program switch to the lower case set? (a {swlc} in a string,
+//or CHR$(14))
+function CBMShiftedProgram(const b: TDIByteArray): Boolean;
+var p: Integer; q: Boolean=False;
+begin
+ Result:=False;
+ for p:=2 to Length(b)-1 do
+ begin
+  if b[p]=0 then q:=False
+  else if b[p]=$22 then q:=not q
+  else if q and(b[p]=$0E)then exit(True)
+  else if(not q)and(b[p]=$C7)and(p+4<Length(b))   //CHR$(14)
+   and(b[p+1]=Ord('('))and(b[p+2]=Ord('1'))and(b[p+3]=Ord('4'))and(b[p+4]=Ord(')'))then
+   exit(True);
+ end;
 end;
 
 //Does a Commodore program use the tokens of 3.5 or 7.0?

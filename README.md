@@ -91,7 +91,8 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
   - **Dragon BASIC** amb DragonDOS, i **Color BASIC** de la CoCo.
   - El **BBC BASIC**, que ja hi era.
 - El dialecte es tria segons la imatge d'on ve l'arxiu, i es pot canviar a la llista de la pestanya.
-- El botó de desar de la pestanya desa el llistat com a **arxiu de text** (UTF-8).
+- El botó «Desa com a text...» de la pestanya desa el llistat com a **arxiu de text** (UTF-8).
+- Commodore: la casella **«Minúscules (joc alternatiu)»** mostra el llistat amb el joc de minúscules i majúscules, i el text desat surt igual. Ja ve marcada si el programa canvia ell mateix a aquest joc (`{swlc}` o `CHR$(14)`) o si l'heu triat al menú Visualitza. Els altres sistemes fan servir ASCII, que ja té minúscules, i no la necessiten.
 - Comprovat amb petcat (VICE), listbasic (Fuse) i PC-BASIC, que han de donar el mateix llistat.
 
 ### Commodore Amiga (.adf, .hdf)
