@@ -128,6 +128,7 @@ type
   BasicTxtOutput  : TStringList;
 {$IFNDEF DIMCONSOLE}
   cbDialect       : TComboBox;
+  btnSaveListing  : TButton;
   procedure DialectChange(Sender: TObject);
 {$ENDIF}
  public
@@ -1051,7 +1052,11 @@ begin
     5: linetxt:=' V';
    end;
    BasicViewer.Caption:='BBC BASIC'+linetxt;
-   if cbDialect<>nil then cbDialect.Visible:=False;
+   if cbDialect<>nil then
+   begin
+    cbDialect.Visible:=False;
+    btnSaveListing.Visible:=False;
+   end;
    //Change the colour
    BasicOutput.Color:=$FF0000;
    BasicOutput.Font.Color:=$FFFFFF;
@@ -1182,15 +1187,60 @@ begin
   //The list of BASICs, to see the file as another one
   if cbDialect=nil then
   begin
+   //Each control after the one before, so that nothing overlaps whatever
+   //the length of the texts (they are translated)
+   lbFontSize.AnchorSideLeft.Control:=btnSaveBasic;
+   lbFontSize.AnchorSideLeft.Side:=asrRight;
+   lbFontSize.AnchorSideTop.Control:=btnSaveBasic;
+   lbFontSize.AnchorSideTop.Side:=asrCenter;
+   lbFontSize.BorderSpacing.Left:=8;
+   lbFontSize.Anchors:=[akLeft,akTop];
+   edFontSize.AnchorSideLeft.Control:=lbFontSize;
+   edFontSize.AnchorSideLeft.Side:=asrRight;
+   edFontSize.AnchorSideTop.Control:=btnSaveBasic;
+   edFontSize.AnchorSideTop.Side:=asrCenter;
+   edFontSize.BorderSpacing.Left:=6;
+   edFontSize.Anchors:=[akLeft,akTop];
+   udFontSize.AnchorSideLeft.Control:=edFontSize;
+   udFontSize.AnchorSideLeft.Side:=asrRight;
+   udFontSize.AnchorSideTop.Control:=edFontSize;
+   udFontSize.AnchorSideTop.Side:=asrCenter;
+   udFontSize.Anchors:=[akLeft,akTop];
    cbDialect:=TComboBox.Create(Self);
    cbDialect.Parent:=btnSaveBasic.Parent;
    cbDialect.Style:=csDropDownList;
-   cbDialect.SetBounds(udFontSize.Left+udFontSize.Width+16,4,220,24);
+   cbDialect.Width:=230;
+   cbDialect.AnchorSideLeft.Control:=udFontSize;
+   cbDialect.AnchorSideLeft.Side:=asrRight;
+   cbDialect.AnchorSideTop.Control:=btnSaveBasic;
+   cbDialect.AnchorSideTop.Side:=asrCenter;
+   cbDialect.BorderSpacing.Left:=16;
+   cbDialect.Anchors:=[akLeft,akTop];
    for dd:=Succ(bdNone) to High(TBasicDialect) do cbDialect.Items.Add(BasicDialectNames[dd]);
    cbDialect.OnChange:=@DialectChange;
+   cbDialect.Hint:=_T('The BASIC the program is listed as');
+   cbDialect.ShowHint:=True;
+   //A button that says what it does, besides the icon
+   btnSaveListing:=TButton.Create(Self);
+   btnSaveListing.Parent:=btnSaveBasic.Parent;
+   btnSaveListing.Caption:=_T('Save as text...');
+   btnSaveListing.AutoSize:=True;
+   btnSaveListing.AnchorSideLeft.Control:=cbDialect;
+   btnSaveListing.AnchorSideLeft.Side:=asrRight;
+   btnSaveListing.AnchorSideTop.Control:=btnSaveBasic;
+   btnSaveListing.AnchorSideTop.Side:=asrCenter;
+   btnSaveListing.BorderSpacing.Left:=12;
+   btnSaveListing.Anchors:=[akLeft,akTop];
+   btnSaveListing.OnClick:=@btnSaveBasicClick;
+   btnSaveBasic.Hint:=_T('Save as Text File');
+   btnSaveBasic.ShowHint:=True;
+   //Room for the controls (they are taller on some systems)
+   if btnSaveBasic.Parent.Height<cbDialect.Height+8 then
+    btnSaveBasic.Parent.Height:=cbDialect.Height+8;
   end;
   cbDialect.ItemIndex:=Ord(d)-1;
   cbDialect.Visible:=True;
+  btnSaveListing.Visible:=True;
   BasicDialect:=d;
   BasicViewer.TabVisible:=True;
   PageControl.ActivePage:=BasicViewer;
