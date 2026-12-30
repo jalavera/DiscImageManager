@@ -48,7 +48,7 @@ type
   procedure lb_searchresultsClick(Sender: TObject);
   procedure ResetSearchFields;
  private
-
+  FPaths: TStringList; //The real path of each result (the list may show it simplified)
  public
 
  end;
@@ -86,6 +86,8 @@ begin
  results:=MainForm.Image.FileSearch(search);
  //Clear the results
  lb_searchresults.Clear;
+ if FPaths=nil then FPaths:=TStringList.Create;
+ FPaths.Clear;
  //Now populate, if there is anything to add to it
  if Length(results)>0 then
   for i:=0 to Length(results)-1 do
@@ -95,6 +97,9 @@ begin
         +MainForm.Image.DirSep(results[i].Side)+results[i].Filename;
    //Remove any top bit set characters
    RemoveTopBitKeepUTF8(line);
+   FPaths.Add(line);
+   //Commodore names with PETSCII graphics: characters every font has
+   if MainForm.Image.MajorFormatNumber=diCommodore then line:=PetPlainText(line);
    //And list the result
    lb_searchresults.Items.Add(line);
   end;
@@ -165,7 +170,10 @@ procedure TSearchForm.lb_searchresultsClick(Sender: TObject);
 begin
  //Is there one selected?
  if lb_searchresults.ItemIndex>=0 then
-  MainForm.SelectNode(lb_searchresults.Items[lb_searchresults.ItemIndex]);
+  if(FPaths<>nil)and(lb_searchresults.ItemIndex<FPaths.Count)then
+   MainForm.SelectNode(FPaths[lb_searchresults.ItemIndex])
+  else
+   MainForm.SelectNode(lb_searchresults.Items[lb_searchresults.ItemIndex]);
 end;
 
 {------------------------------------------------------------------------------}
@@ -174,6 +182,7 @@ end;
 procedure TSearchForm.ResetSearchFields;
 begin
  lb_searchresults.Clear;
+ if FPaths<>nil then FPaths.Clear;
  ed_filenamesearch.Text:='';
  searchresultscount.Caption:=_T('Number of results found: ')+IntToStr(lb_searchresults.Count);
 end;
