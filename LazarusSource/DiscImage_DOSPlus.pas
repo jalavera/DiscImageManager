@@ -3,6 +3,111 @@
 {-------------------------------------------------------------------------------
 Identifies a DOS Plus disc and which type
 -------------------------------------------------------------------------------}
+{-------------------------------------------------------------------------------
+MSX discs. MSX-DOS 1 works out the shape of a disc from the media byte at the
+start of the FAT, and some discs have no BPB in their boot sector: then one is
+put there (in memory; it is saved with the image), from the same table.
+-------------------------------------------------------------------------------}
+function MSXGeometry(media: Byte;var total,spc,root,spf,spt,heads: Word): Boolean;
+begin
+ Result:=True;
+ case media of
+  $F8: begin total:= 720; spc:=2; root:=112; spf:=2; spt:=9; heads:=1; end; //1DD, 9 sectors
+  $F9: begin total:=1440; spc:=2; root:=112; spf:=3; spt:=9; heads:=2; end; //2DD, 9 sectors
+  $FA: begin total:= 640; spc:=2; root:=112; spf:=1; spt:=8; heads:=1; end; //1DD, 8 sectors
+  $FB: begin total:=1280; spc:=2; root:=112; spf:=2; spt:=8; heads:=2; end; //2DD, 8 sectors
+ else Result:=False;
+ end;
+end;
+
+procedure TDiscImage.MSXFixBPB;
+var total,spc,root,spf,spt,nhd: Word; media: Byte;
+begin
+ if GetDataLength<$800 then exit;
+ if Read16b($0B)=512 then exit; //Already has one
+ media:=ReadByte($200);
+ if(ReadByte($201)<>$FF)or(ReadByte($202)<>$FF)then exit;
+ if not MSXGeometry(media,total,spc,root,spf,spt,nhd) then exit;
+ if GetDataLength<total*512-9*512 then exit; //Allow a short last track
+ if GetDataLength<total*512 then SetDataLength(total*512);
+ if(ReadByte(0)<>$E9)and(ReadByte(0)<>$EB)then
+ begin
+  WriteByte($EB,0); WriteByte($FE,1); WriteByte($90,2);
+ end;
+ Write16b(512,$0B);
+ WriteByte(spc,$0D);
+ Write16b(1,$0E);
+ WriteByte(2,$10);
+ Write16b(root,$11);
+ Write16b(total,$13);
+ WriteByte(media,$15);
+ Write16b(spf,$16);
+ Write16b(spt,$18);
+ Write16b(nhd,$1A);
+ Write16b(0,$1C);
+ FMSX:=True;
+end;
+
+{-------------------------------------------------------------------------------
+Is this DOS disc an MSX one?
+-------------------------------------------------------------------------------}
+function TDiscImage.IsMSXDisc: Boolean;
+begin
+ Result:=False;
+ if(GetMajorFormatNumber<>diDOSPlus)or(Length(FDOSPartList)>0)or(doshead<>0)then exit;
+ if GetDataLength>2*1024*1024 then exit;
+ Result:=((ReadByte(0)=$EB)and(ReadByte(1)=$FE))      //Jumps to itself: MSX
+       or(ReadString(3,-3)='MSX')
+       or((ReadByte($15)in[$F8,$FA,$FB])and(Read16b($1A)=1)  //Single sided 80 tracks
+          and(Read16b($13)*512=GetDataLength));
+end;
+
+{-------------------------------------------------------------------------------
+A new MSX disc: 0 = 720K (2DD), 1 = 360K (1DD)
+-------------------------------------------------------------------------------}
+function TDiscImage.FormatMSX(minor: Byte): Boolean;
+var total,spc,root,spf,spt,nhd,i: Word; media: Byte; j: Cardinal; oem: String;
+begin
+ Result:=False;
+ if minor=0 then media:=$F9 else media:=$F8;
+ MSXGeometry(media,total,spc,root,spf,spt,nhd);
+ ResetVariables;
+ FDisc:=nil;
+ FFormat:=diInvalidImg;
+ SetDataLength(0);
+ SetDataLength(total*512);
+ for j:=0 to total*512-1 do WriteByte(0,j);
+ //Boot sector: a jump to itself, the BPB, and code that does not boot
+ WriteByte($EB,0); WriteByte($FE,1); WriteByte($90,2);
+ oem:='MSX_DIM ';
+ for i:=1 to 8 do WriteByte(Ord(oem[i]),2+i);
+ Write16b(512,$0B);
+ WriteByte(spc,$0D);
+ Write16b(1,$0E);
+ WriteByte(2,$10);
+ Write16b(root,$11);
+ Write16b(total,$13);
+ WriteByte(media,$15);
+ Write16b(spf,$16);
+ Write16b(spt,$18);
+ Write16b(nhd,$1A);
+ WriteByte($D0,$1E); //RET NC
+ WriteByte($C9,$1F); //RET: not a system disc, so on to BASIC
+ //Both FATs
+ for i:=0 to 1 do
+ begin
+  WriteByte(media,512*(1+i*spf));
+  WriteByte($FF,512*(1+i*spf)+1);
+  WriteByte($FF,512*(1+i*spf)+2);
+ end;
+ if IDImage then
+ begin
+  ReadImage;
+  Result:=Length(FDisc)>0;
+  imagefilename:='Untitled.'+FormatExt;
+ end;
+end;
+
 function TDiscImage.ID_DOSPlus: Boolean;
 var
  idbyte: Byte=0;
@@ -13,6 +118,8 @@ begin
  if FFormat=diInvalidImg then
  begin
   ResetVariables;
+  FMSX:=False;
+  MSXFixBPB;
   //This will only identify a plain DOS Plus disc, not an ADFS Hybrid
   if Read16b($0001)=$FFFF then
   begin
@@ -90,6 +197,7 @@ begin
   end;
   Result:=GetMajorFormatNumber=diDOSPlus;
   FHasDirs:=Result;
+  FMSX:=Result and(FMSX or IsMSXDisc);
  end;
 end;
 
@@ -454,6 +562,23 @@ var
 begin
  Result:='';
  if(index<0)or(index>=Length(FDOSPartList))then exit;
+ //AmigaDOS partition (Rigid Disk Block)
+ if FDOSPartList[index].Amiga then
+ begin
+  case FDOSPartList[index].PType of
+   0: fat:='OFS';
+   1: fat:='FFS';
+   2: fat:='OFS international';
+   3: fat:='FFS international';
+   4: fat:='OFS directory cache';
+   5: fat:='FFS directory cache';
+   6: fat:='OFS long names';
+   7: fat:='FFS long names';
+  end;
+  Result:=FDOSPartList[index].Name+': - AmigaDOS '+fat+', '
+         +FormatFloat('0.0',FDOSPartList[index].Size/(1024*1024))+' MB';
+  exit;
+ end;
  //Count the primaries and logicals up to this one
  for i:=0 to index do
   if FDOSPartList[i].Logical then inc(logical) else inc(primary);

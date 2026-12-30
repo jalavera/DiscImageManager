@@ -132,7 +132,7 @@ Convert a format word to a string
 -------------------------------------------------------------------------------}
 function TDiscImage.FormatToString: String;
 const
- SUB : array[0..$C] of array[0..15] of String =
+ SUB : array[0..$E] of array[0..15] of String =
  (('Acorn SSD','Acorn DSD','Watford SSD','Watford DSD','','Acorn/Watford DSD','','Watford/Acorn DSD','','','','','','','',''),
   ('S','M','L','D','E','E+','F','F+','','','','','','','Hybrid','Hard Disc'),
   ('1541','1571','1581','1541 40 Track','1571 80 Track','T64 Tape','TAP Tape','','','','','','','','',''),
@@ -145,7 +145,9 @@ const
   ('','','','','','','','','','','','','','','',''),
   ('Plus','FAT12','FAT16','FAT32','','','','','','','','','','','',''),
   ('','','','','','','','','','','','','','','',''),
-  ('9660','Joilet','Joilet','Joilet','','','','','','','','','','','',''));
+  ('9660','Joilet','Joilet','Joilet','','','','','','','','','','','',''),
+  ('DOS 40 Track','DOS 40 Track Double Sided','DOS 80 Track','DOS 80 Track Double Sided','Tape (CAS)','','','','','','','','','','',''),
+  ('Tape (CAS)','','','','','','','','','','','','','','',''));
 begin
  Result:='';
  //CD, DVD and Blu-ray: the file systems on it
@@ -163,6 +165,15 @@ begin
    if SUB[GetMajorFormatNumber,GetMinorFormatNumber]<>'' then
     Result:=Result+' '+SUB[GetMajorFormatNumber,GetMinorFormatNumber];
   end;
+ //MSX
+ if FMSX and(GetMajorFormatNumber=diDOSPlus)then
+ begin
+  Result:='MSX-DOS '+IntToStr(GetDataLength div 1024)+'K';
+  case ReadByte($15) of
+   $F8,$FA: Result:=Result+' (1DD)';
+   $F9,$FB: Result:=Result+' (2DD)';
+  end;
+ end;
  //ADFS with AFS partition
  if(FFormat=diAcornADFS<<4+ 2)and(FAFSPresent)then
   Result:=Result+'/'+FFormatString[diAcornFS];
@@ -189,7 +200,7 @@ Convert a format byte to an extension
 -------------------------------------------------------------------------------}
 function TDiscImage.FormatToExt: String;
 const
- EXT : array[0..$C] of array[0..15] of String =
+ EXT : array[0..$E] of array[0..15] of String =
  (('ssd','dsd','ssd','dsd','','dsd','','dsd','','','','','','','',''),//DFS
   ('ads','adm','adl','adf','adf','adf','adf','adf','','','','','','','dat','hdf'),//ADFS
   ('d64','d71','d81','d64','d71','t64','tap','','','','','','','','',''),//Commodore 64
@@ -202,13 +213,17 @@ const
   ('dat','','','','','','','','','','','','','','',''),//SJ MDFS
   ('img','img','img','img','','','','','','','','','','','',''),//DOS and DOS Plus (raw images)
   ('rom','','','','','','','','','','','','','','',''),//ROM FS
-  ('iso','iso','iso','iso','','','','','','','','','','','','')//ISO
+  ('iso','iso','iso','iso','','','','','','','','','','','',''),//ISO
+  ('vdk','vdk','vdk','vdk','cas','','','','','','','','','','',''),//Dragon
+  ('cas','','','','','','','','','','','','','','','')//MSX
   );
 begin
  Result:='img';
  if GetMajorFormatNumber<=High(EXT) then
   if GetMinorFormatNumber<=High(EXT[GetMajorFormatNumber]) then
    Result:=EXT[GetMajorFormatNumber,GetMinorFormatNumber];
+ if FMSX and(GetMajorFormatNumber=diDOSPlus)then Result:='dsk'; //MSX discs are .dsk
+ if(GetMajorFormatNumber=diDragon)and(GetMinorFormatNumber<4)and not FDgVDK then Result:='dsk'; //Raw sectors
 end;
 
 {-------------------------------------------------------------------------------

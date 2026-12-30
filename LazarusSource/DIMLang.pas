@@ -32,7 +32,7 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..668,0..1] of String = (
+ Pairs: array[0..687,0..1] of String = (
   ('Compact...','Compacta...'),
   ('Stop','Atura'),
   ('The image needs ISO 9660 or UDF','La imatge necessita ISO 9660 o UDF'),
@@ -642,6 +642,25 @@ const
   ('DOS 3 can only use partitions up to 32 MB','El DOS 3 només pot fer servir particions de fins a 32 MB'),
   ('The new volume could not be read','No s''ha pogut llegir el volum nou'),
   ('Save Side As','Desa la cara com a'),
+  ('MSX tape','Cinta d''MSX'),
+  ('Dragon/CoCo tape','Cinta de Dragon/CoCo'),
+  ('raw sectors','sectors en cru'),
+  ('Tape (CAS)','Cinta (CAS)'),
+  ('DragonDOS 40 tracks','DragonDOS 40 pistes'),
+  ('DragonDOS 40 tracks, double sided','DragonDOS 40 pistes, doble cara'),
+  ('DragonDOS 80 tracks','DragonDOS 80 pistes'),
+  ('DragonDOS 80 tracks, double sided','DragonDOS 80 pistes, doble cara'),
+  ('File system','Sistema de fitxers'),
+  ('OFS, international','OFS, internacional'),
+  ('FFS, international','FFS, internacional'),
+  ('OFS, directory cache','OFS, memòria cau de directoris'),
+  ('FFS, directory cache','FFS, memòria cau de directoris'),
+  ('OFS, long names','OFS, noms llargs'),
+  ('FFS, long names','FFS, noms llargs'),
+  ('Select Partition','Selecciona la partició'),
+  ('Select Partition...','Selecciona la partició...'),
+  (' partitions. Which one do you want to work with?',' particions. Amb quina vols treballar?'),
+  ('This image has only one partition:','Aquesta imatge només té una partició:'),
   ('Only a 1541 disc (D64) can be saved as a G64','Només un disc de 1541 (D64) es pot desar com a G64'),
   ('Play the tape (through the sound output)','Reprodueix la cinta (per la sortida de so)'),
   ('Stop playing the tape','Atura la reproducció de la cinta'),

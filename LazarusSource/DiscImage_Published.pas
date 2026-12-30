@@ -281,6 +281,7 @@ begin
   if not ID_AFS      then //AFS
   if not ID_CDR      then //Commodore
   if not ID_Amiga    then //Amiga
+  if not ID_Cas      then //MSX or Dragon tape (CAS)
   if not ID_DOSPlus  then //DOS plus
   if not ID_Sinclair then //Sinclair/Amstrad
   if not ID_CFS      then //Acorn CFS
@@ -288,6 +289,7 @@ begin
   if not ID_Spark    then //Spark archive
   if not ID_ISO      then //ISO Image
   if not ID_ZXTape   then //Spectrum/CPC tape (TAP, TZX, CDT)
+  if not ID_Dragon   then //Dragon 32/64 DragonDOS
   if not ID_DFS      then //Acorn DFS
    ResetVariables;        //Reset everything
   //Just by the ID process:
@@ -323,6 +325,8 @@ begin
   diSpark    : ReadSparkArchive;       //Spark archive
   diDOSPlus  : ReadDOSPartition;       //DOS Plus
   diISO      : if not IsOptical then ReadISOImage;           //ISO
+  diDragon   : if GetMinorFormatNumber=4 then ReadCasTape else ReadDragonDisc;//Dragon
+  diMSX      : ReadCasTape;            //MSX tape
  end;
  //Find the maximum directory entries
  if GetMajorFormatNumber<>diSpark then //Not Spark, as this already provides this info
@@ -399,6 +403,9 @@ begin
   Result:=SaveContainer(filename,ext);
   exit;
  end;
+ //Dragon discs: a VDK, or raw sectors (the header is put on or taken off)
+ if(GetMajorFormatNumber=diDragon)and(GetMinorFormatNumber<4)then
+  if((ext='.dsk')and FDgVDK)or((ext='.vdk')and not FDgVDK)then DgSetVDK(ext='.vdk');
  if GetMajorFormatNumber<>diAcornUEF then //Not CFS
  begin
   //Create the stream
@@ -540,6 +547,8 @@ begin
   diCommodore: Result:=FormatCDR(minor);        //Create Commodore 64/128
   diSinclair : Result:=FormatSpectrum(minor);   //Create Sinclair/Amstrad
   diAmiga    : Result:=FormatAmigaFDD(minor);   //Create AmigaDOS
+  diDragon   : if minor=4 then Result:=FormatCas(False) else Result:=FormatDragon(minor);//Create DragonDOS
+  diMSX      : Result:=FormatCas(True);         //Create an MSX tape
   diAcornUEF : Result:=FormatCFS;               //Create Acorn CFS
   diDOSPlus  :                                  //Create DOS or DOS Plus
    begin
@@ -550,6 +559,8 @@ begin
      3: Result:=FormatDOS( 720*1024,diFAT12);   // 720KB DOS
      4: Result:=FormatDOS(1440*1024,diFAT12);   //1.44MB DOS
      5: Result:=FormatDOS(2880*1024,diFAT12);   //2.88MB DOS
+     6: Result:=FormatMSX(0);                   //MSX 720K (2DD)
+     7: Result:=FormatMSX(1);                   //MSX 360K (1DD)
     end;
    end;
  end;
@@ -653,6 +664,9 @@ begin
   diCommodore:Result:=ExtractCDRFile(filename,buffer);     //Extract Commodore 64/128
   diSinclair :Result:=ExtractSpectrumFile(filename,buffer);//Extract Sinclair/Amstrad
   diAmiga    :Result:=ExtractAmigaFile(filename,buffer);   //Extract AmigaDOS
+  diDragon   :if GetMinorFormatNumber=4 then Result:=ExtractCasFile(filename,buffer)
+              else Result:=ExtractDragonFile(filename,buffer);  //Extract DragonDOS
+  diMSX      :Result:=ExtractCasFile(filename,buffer);     //Extract MSX tape
   diAcornUEF :Result:=ExtractCFSFile(entry,buffer);        //Extract CFS
   diAcornRFS :Result:=ExtractRFSFile(entry,buffer);        //Extract ROM FS
   diSpark    :Result:=ExtractSparkFile(filename,buffer);   //Extract Spark
@@ -696,7 +710,8 @@ begin
  //Only write a file if there is actually any data to be written
  //(DOS can have zero length files, as they are just a directory entry)
  //(and a Commodore disc can have a DEL entry of 0 blocks: a separator line)
- if((count>0)or(GetMajorFormatNumber=diDOSPlus)
+ if((count>0)or(GetMajorFormatNumber=diDOSPlus)or(GetMajorFormatNumber=diAmiga)
+  or(GetMajorFormatNumber=diDragon)or(GetMajorFormatNumber=diMSX)
   or((GetMajorFormatNumber=diCommodore)
    and(UpperCase(file_details.ShortFileType)='DEL')))
  and((Length(FPartitions)>0)or(GetMajorFormatNumber=diSpark))then
@@ -708,6 +723,7 @@ begin
   or(GetMajorFormatNumber=diAcornUEF)
   or((GetMajorFormatNumber=diCommodore)and(GetMinorFormatNumber in[5,6]))//T64, TAP
   or((GetMajorFormatNumber=diSinclair)and(GetMinorFormatNumber in[2,3,4]))//Tapes
+  or CasIsTape //MSX and Dragon tapes
   or IsOptical //CD, DVD and Blu-ray: up to the size of the media
   or(GetMajorFormatNumber=diSpark)then
    case GetMajorFormatNumber of
@@ -716,6 +732,9 @@ begin
     diCommodore:Result:=WriteCDRFile(file_details,buffer);     //Write Commodore 64/128
     diSinclair :Result:=WriteSpectrumFile(file_details,buffer);//Write Sinclair/Amstrad
     diAmiga    :Result:=WriteAmigaFile(file_details,buffer);   //Write AmigaDOS
+    diDragon   :if GetMinorFormatNumber=4 then Result:=WriteCasFile(file_details,buffer)
+                else Result:=WriteDragonFile(file_details,buffer);  //Write DragonDOS
+    diMSX      :Result:=WriteCasFile(file_details,buffer);     //Write MSX tape
     diAcornUEF :Result:=WriteCFSFile(file_details,buffer);     //Write CFS
     diAcornRFS :Result:=WriteRFSFile(file_details,buffer);     //Write ROM FS
     diSpark    :Result:=WriteSparkFile(file_details,buffer);   //Write !Spark
@@ -1250,6 +1269,9 @@ begin
   diCommodore: Result:=RenameCDRFile(oldfilename,newfilename);     //Rename Commodore 64/128
   diSinclair : Result:=RenameSpectrumFile(oldfilename,newfilename);//Rename Sinclair/Amstrad
   diAmiga    : Result:=RenameAmigaFile(oldfilename,newfilename);   //Rename AmigaDOS
+  diDragon   : if GetMinorFormatNumber=4 then Result:=RenameCasFile(oldfilename,newfilename)
+               else Result:=RenameDragonFile(oldfilename,newfilename);  //Rename DragonDOS
+  diMSX      : Result:=RenameCasFile(oldfilename,newfilename);     //Rename MSX tape
   diAcornFS  : Result:=RenameAFSFile(oldfilename,newfilename);     //Rename AFS
   diSpark    : Result:=RenameSparkFile(oldfilename,newfilename);   //Rename Spark
   diDOSPlus  : Result:=RenameDOSFile(oldfilename,newfilename);     //Rename DOS Plus
@@ -1277,6 +1299,9 @@ begin
   diCommodore: Result:=DeleteCDRFile(filename);     //Delete Commodore 64/128
   diSinclair : Result:=DeleteSinclairFile(filename);//Delete Sinclair/Amstrad
   diAmiga    : Result:=DeleteAmigaFile(filename);   //Delete AmigaDOS
+  diDragon   : if GetMinorFormatNumber=4 then Result:=DeleteCasFile(filename)
+               else Result:=DeleteDragonFile(filename);  //Delete DragonDOS
+  diMSX      : Result:=DeleteCasFile(filename);     //Delete MSX tape
   diAcornFS  : Result:=DeleteAFSFile(filename);     //Delete Acorn FS
   diSpark    : Result:=DeleteSparkFile(filename);   //Delete SparkFS
   diDOSPlus  : Result:=DeleteDOSFile(filename);     //Delete DOS Plus
@@ -1449,6 +1474,7 @@ begin
    diCommodore: Result:=UpdateCDRFileAttributes(filename,attributes);     //Update Commodore 64/128 attributes
    diSinclair : Result:=UpdateSinclairFileAttributes(filename,attributes);//Update Sinclair/Amstrad attributes
    diAmiga    : Result:=UpdateAmigaFileAttributes(filename,attributes);   //Update AmigaDOS attributes
+   diDragon   : Result:=UpdateDragonFileAttributes(filename,attributes);  //Update DragonDOS attributes
    diAcornUEF : Result:=UpdateCFSAttributes(entry,attributes);            //Update CFS attributes
    diAcornFS  : Result:=UpdateAFSAttributes(filename,attributes);         //Update AFS attributes
    diSpark    : Result:=UpdateSparkAttributes(filename,attributes);       //Update Spark attributes
@@ -1476,6 +1502,7 @@ begin
   diCommodore: attr:='LC';
   diSinclair : ;
   diAmiga    : attr:=AmigaAttributes;
+  diDragon   : attr:='L';
   diAcornUEF : attr:='L';
   diAcornFS  : attr:='WRLwr';
   diSpark    : attr:=ADFSNewAttributes;
@@ -1738,6 +1765,8 @@ begin
   diCommodore: len:=16;
   diSinclair : exit;
   diAmiga    : len:=30;
+  diDragon   : if GetMinorFormatNumber=4 then len:=8 else len:=12; //Name, '.' and extension
+  diMSX      : len:=6;
   diAcornUEF : len:=10;
   diMMFS     : len:=7;
   diAcornFS  : len:=10;
@@ -2114,6 +2143,8 @@ begin
   and(FDOSPresent))                   then report:=DOSReport(CSV);//DOS
   if GetMajorFormatNumber=diCommodore then report:=CDRReport{(CSV)};//C64
   if GetMajorFormatNumber=diAmiga     then report:=AmigaReport{(CSV)};//Amiga
+  if(GetMajorFormatNumber=diDragon)and(GetMinorFormatNumber<4)then report:=DragonReport;//Dragon
+  if CasIsTape then report:=CasReport;//MSX and Dragon tapes
   if GetMajorFormatNumber=diSinclair  then report:=TStringList.Create;//Not written yet
   if GetMajorFormatNumber=diAcornUEF  then report:=TStringList.Create;//Nothing to report
   if GetMajorFormatNumber=diAcornRFS  then report:=TStringList.Create;//Nothing to report

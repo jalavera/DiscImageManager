@@ -225,6 +225,8 @@ var
   diDOSPlus    = $00A;
   diAcornRFS   = $00B;
   diISO        = $00C;
+  diDragon     = $00D;
+  diMSX        = $00E;
   diInvalidImg = $FFFF;//This doesn't have a minor format, so this is 16 bit
   diMaster512  = $01; //FATType
   diFAT12      = $12; //FATType
@@ -453,6 +455,23 @@ type
    Size         : Cardinal;     //Size of the partition, in bytes
    PType        : Byte;         //Partition type
    Logical      : Boolean;      //Logical drive inside an extended partition?
+   Amiga        : Boolean;      //An AmigaDOS partition (Rigid Disk Block)
+   Name         : String;       //  its name (DH0...)
+   Reserved     : Cardinal;     //  its reserved (boot) blocks
+  end;
+  //Amiga: addresses in the image, and lists of blocks
+  TAmAddr       = {$IFDEF CPU64}Int64{$ELSE}Cardinal{$ENDIF};
+  TAmBlocks     = array of Cardinal;
+  TDgInts       = array of Integer;
+  //A file on an MSX or Dragon tape
+  TCasFile      = record
+   Name         : String;
+   Kind         : Byte;         //0 a block of its own, 1 BASIC, 2 ASCII/data, 3 binary
+   Data         : TDIByteArray;
+   First,Count  : Integer;      //Its blocks on the tape
+   Load,Exec    : Cardinal;
+   Ascii,Gaps   : Boolean;      //Dragon: the flags of the name block
+   Raw          : Byte;         //Dragon: the type of a block of its own
   end;
   {$IFDEF CPU64}
   //A single resident page of the streamed (read-only) backend cache
@@ -526,6 +545,22 @@ type
   FDOSVolEntry  : Integer;      //Position of the volume name in the root (DOS)
   FDOSPartList  : array of TDOSMBRPart;//DOS partitions found in an MBR
   FDOSPartChoice: Integer;      //Which of those partitions is open
+  FMSX          : Boolean;      //A DOS disc from an MSX (MSX-DOS)
+  FDgBase       : Cardinal;     //Dragon: where sector 0 is in the image
+  FDgTracks,                    //  tracks
+  FDgSPT        : Byte;         //  sectors a track (18, or 36 double sided)
+  FDgVDK        : Boolean;      //  a VDK image (with a header)
+  FCasFiles     : array of TCasFile;//MSX and Dragon tapes
+  FCasBad       : Integer;      //  Dragon blocks with a bad checksum
+  FAmBase       : TAmAddr;      //Amiga: where the open partition starts
+  FAmBlocks,                    //  how many blocks it has
+  FAmRes,                       //  reserved blocks at its start
+  FAmRoot       : Cardinal;     //  its root block
+  FAmDosType    : Byte;         //  DOS\0 to DOS\7
+  FAmRDB        : Boolean;      //  a hard disc with a Rigid Disk Block
+  FAmBitmap     : array of Boolean;//  free blocks
+  FAmBmBlocks   : TAmBlocks;    //  the bitmap blocks
+  FAmNewType    : Byte;         //  file system for new images (DOS\0 to DOS\5)
   secsize,                      //Sector Size
   bpmb,                         //Bits Per Map Bit (Acorn ADFS New)
   dosalloc,                     //Allocation Unit (DOS Plus)
@@ -975,6 +1010,34 @@ type
   function UpdateSinclairDiscTitle(title: String): Boolean;
   function ExtractSpectrumFile(filename:String;var buffer:TDIByteArray):Boolean;
   //Commodore Amiga Routines
+  function AmAddr(b: Cardinal): TAmAddr;
+  function AmRead(b: Cardinal): TDIByteArray;
+  procedure AmWrite(b: Cardinal;var buf: TDIByteArray;sumat: Integer=$14);
+  function AmBlockOK(const buf: TDIByteArray): Boolean;
+  procedure AmSetTime(var buf: TDIByteArray;off: Integer;t: TDateTime);
+  function AmGetName(const buf: TDIByteArray): String;
+  procedure AmPutName(var buf: TDIByteArray;name: String);
+  function AmTimeAt(const buf: TDIByteArray): Integer;
+  function AmIntl: Boolean;
+  function AmDirCache: Boolean;
+  function AmLongNames: Boolean;
+  function AmUpper(c: Byte): Byte;
+  function AmSame(a,b: String): Boolean;
+  procedure AmScanRDB;
+  function AmDataBlocks(hdr: Cardinal;var exts: TAmBlocks): TAmBlocks;
+  procedure AmLoadBitmap;
+  procedure AmSaveBitmap;
+  function AmFreeBlocks: Cardinal;
+  function AmAlloc(near: Cardinal): Cardinal;
+  procedure AmFree(b: Cardinal);
+  procedure AmLink(dirblk,hdr: Cardinal);
+  function AmUnlink(dirblk,hdr: Cardinal): Boolean;
+  function AmDirHeaders(dirblk: Cardinal): TAmBlocks;
+  procedure AmRebuildCache(dirblk: Cardinal);
+  procedure AmTouch(dirblk: Cardinal);
+  procedure AmFinish;
+  function AmDirBlock(path: String;var dir: Cardinal): Cardinal;
+  function AmCanWrite: Boolean;
   function ID_Amiga: Boolean;
   function ReadAmigaDisc: Boolean;
   function ReadAmigaDir(dirname: String; offset: Cardinal): TDir;
@@ -1001,20 +1064,58 @@ type
   function AmigaIntToStrAttr(attr: Cardinal): String;
   function AmigaStrToIntAttr(attr: String): Cardinal;
   function AmigaCalculateHashValue(filename: String): Cardinal;
-  procedure AmigaAllocateFSMBlock(addr:Cardinal;used:Boolean;
-                                                          var fsm:TDIByteArray);
-  function GetAmigaFSMOffset(addr: Cardinal;var bit: Byte): Cardinal;
-  function AmigaReadBitmap(var fsm: TDIByteArray): TFragmentArray;
-  procedure AmigaWriteBitmap(fsmlist: TFragmentArray;var fsm: TDIByteArray);
-  function AmigaFindFreeSpace(filelen: Cardinal): TFragmentArray;
   function UpdateAmigaTimeStamp(filename: String;
                                                newtimedate: TDateTime): Boolean;
-  function GetAmigaChain(sector: Cardinal): TFragmentArray;
-  procedure AmigaAddToChain(filename: String;paraddr,sector: Cardinal);
-  function AmigaRemoveFromChain(filename: String;
-                                              paraddr,sector: Cardinal):Boolean;
   procedure ValidateAmigaFile(var filename: String);
   function AmigaReport{(CSV: Boolean)}: TStringList;
+  //Dragon 32/64 DragonDOS Routines
+  function DgLSNAddr(lsn: Cardinal): Cardinal;
+  function DgDirLSN: Cardinal;
+  function DgEntAddr(n: Integer): Cardinal;
+  function ID_Dragon: Boolean;
+  function DgChain(first: Integer): TDgInts;
+  function DgExtents(first: Integer;var lastbytes: Integer): TDgInts;
+  function DgFileLength(first: Integer): Cardinal;
+  function DgName(n: Integer): String;
+  function ReadDragonDisc: Boolean;
+  procedure ReadDragonFSM;
+  function DgIsFree(lsn: Cardinal): Boolean;
+  procedure DgSetFree(lsn: Cardinal;isfree: Boolean);
+  procedure DgBackup;
+  function ExtractDragonFile(filename: String;var buffer: TDIByteArray;
+                             limit: Cardinal=0): Boolean;
+  procedure DgSplitName(name: String;var nm,ex: String);
+  procedure DgPutName(n: Integer;const nm,ex: String);
+  function DgFreeEntry(from: Integer): Integer;
+  procedure DgTakeEntry(n: Integer);
+  function DgFreeSectors: Cardinal;
+  function DgSystemLSN(lsn: Cardinal): Boolean;
+  function DgAllocate(hint: Integer;var lsn,count: Cardinal): Boolean;
+  function WriteDragonFile(var file_details: TDirEntry;var buffer: TDIByteArray): Integer;
+  function DeleteDragonFile(filename: String): Boolean;
+  function RenameDragonFile(oldfilename: String;var newfilename: String): Integer;
+  function UpdateDragonFileAttributes(filename,attributes: String): Boolean;
+  function FormatDragon(minor: Byte): Boolean;
+  function DragonReport: TStringList;
+  procedure DgSetVDK(vdk: Boolean);
+  //MSX and Dragon tapes
+  function CasIsMSX: Boolean;
+  function CasIsTape: Boolean;
+  procedure CasMSXBlocks(var blocks: TDIByteArrayList);
+  procedure CasDragonBlocks(var blocks: TDIByteArrayList);
+  function ID_Cas: Boolean;
+  procedure CasDecode;
+  function CasFileData(i: Integer): TDIByteArray;
+  function ReadCasTape: Boolean;
+  function FileExistsInTape(const name: String;upto: Integer): Boolean;
+  function CasIndex(filename: String): Integer;
+  function ExtractCasFile(filename: String;var buffer: TDIByteArray): Boolean;
+  procedure CasRebuild;
+  function WriteCasFile(var file_details: TDirEntry;var buffer: TDIByteArray): Integer;
+  function DeleteCasFile(filename: String): Boolean;
+  function RenameCasFile(oldfilename: String;var newfilename: String): Integer;
+  function FormatCas(msx: Boolean): Boolean;
+  function CasReport: TStringList;
   //Acorn CFS Routines
   function ID_CFS: Boolean;
   function ReadUEFFile: Boolean;
@@ -1075,6 +1176,9 @@ type
   function CreateSparkDirectory(filename, parent, attributes: String): Integer;
   //DOS Plus Routines
   function ID_DOSPlus: Boolean;
+  procedure MSXFixBPB;
+  function IsMSXDisc: Boolean;
+  function FormatMSX(minor: Byte): Boolean;
   function IDDOSPartition(ctr: Cardinal): Boolean;
   procedure ScanMBRPartitions;
   procedure ReadDOSPartition;
@@ -1159,7 +1263,7 @@ type
   //Private constants
   const
    //Formats
-   FFormatString: array[0..$C] of String = ('DFS',
+   FFormatString: array[0..$E] of String = ('DFS',
                                             'Acorn ADFS',
                                             'Commodore',
                                             'Spectrum/Amstrad',
@@ -1171,7 +1275,9 @@ type
                                             'SJ Research MDFS',
                                             'DOS',
                                             'Acorn ROM FS',
-                                            'ISO');
+                                            'ISO',
+                                            'Dragon',
+                                            'MSX');
    //When the change of number of sectors occurs on Commodore 1541/1571 discs
    CDRhightrack : array[0..8] of Integer = (71,66,60,53,36,31,25,18, 1);
    //Number of sectors per track (Commodore 1541/1571)
@@ -1436,6 +1542,10 @@ type
   function SelectDOSPartition(index: Integer): Boolean;
   function ReloadFromData: Boolean;
   property DOSPartition:        Integer       read FDOSPartChoice;
+  property AmigaNewDosType:     Byte          read FAmNewType write FAmNewType;
+  property AmigaDosType:        Byte          read FAmDosType;
+  property MSXDisc:             Boolean       read FMSX;
+  function MoveCasFile(i,dir: Integer): Boolean;
   {$IFDEF CPU64}
   property Streamed:            Boolean       read FStreamed;
   property StreamThreshold:     Int64         read FStreamThreshold
@@ -1510,7 +1620,9 @@ sub units. This is so each filing system can have it's own methods.}
 {$INCLUDE 'DiscImage_Tap.pas'}      //Commodore TAP (raw tape) files      //Module for Commodore 1541/1571/1581
 {$INCLUDE 'DiscImage_ZXTape.pas'}   //Spectrum and Amstrad CPC tapes
 {$INCLUDE 'DiscImage_Spectrum.pas'} //Module for Spectrum +3/Amstrad DSK
-{$INCLUDE 'DiscImage_Amiga.pas'}    //Module for Commodore AmigaDOS
+{$INCLUDE 'DiscImage_Amiga.pas'}
+{$INCLUDE 'DiscImage_Dragon.pas'}   //Module for Dragon 32/64 DragonDOS
+{$INCLUDE 'DiscImage_Cas.pas'}      //Module for MSX and Dragon tapes    //Module for Commodore AmigaDOS
 {$INCLUDE 'DiscImage_CFS.pas'}      //Module for Acorn Cassette Filing System (UEF)
 {$INCLUDE 'DiscImage_RFS.pas'}      //Module for Acorn ROM FS
 {$INCLUDE 'DiscImage_Spark.pas'}    //Module for SparkFS
