@@ -32,7 +32,7 @@ procedure TranslateAllForms;
 implementation
 
 const
- Pairs: array[0..679,0..1] of String = (
+ Pairs: array[0..687,0..1] of String = (
   ('Compact...','Compacta...'),
   ('Stop','Atura'),
   ('The image needs ISO 9660 or UDF','La imatge necessita ISO 9660 o UDF'),
@@ -642,6 +642,14 @@ const
   ('DOS 3 can only use partitions up to 32 MB','El DOS 3 només pot fer servir particions de fins a 32 MB'),
   ('The new volume could not be read','No s''ha pogut llegir el volum nou'),
   ('Save Side As','Desa la cara com a'),
+  ('MSX tape','Cinta d''MSX'),
+  ('Dragon/CoCo tape','Cinta de Dragon/CoCo'),
+  ('raw sectors','sectors en cru'),
+  ('Tape (CAS)','Cinta (CAS)'),
+  ('DragonDOS 40 tracks','DragonDOS 40 pistes'),
+  ('DragonDOS 40 tracks, double sided','DragonDOS 40 pistes, doble cara'),
+  ('DragonDOS 80 tracks','DragonDOS 80 pistes'),
+  ('DragonDOS 80 tracks, double sided','DragonDOS 80 pistes, doble cara'),
   ('File system','Sistema de fitxers'),
   ('OFS, international','OFS, internacional'),
   ('FFS, international','FFS, internacional'),

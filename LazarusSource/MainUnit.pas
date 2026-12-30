@@ -4110,7 +4110,8 @@ begin
   //DFS and UEF
   if(Image.MajorFormatNumber=diAcornDFS)
   or(Image.MajorFormatNumber=diAcornUEF)
-  or(Image.MajorFormatNumber=diAcornRFS)then
+  or(Image.MajorFormatNumber=diAcornRFS)
+  or((Image.MajorFormatNumber=diDragon)and(Image.MinorFormatNumber<4))then
   begin
    //Make it visible
    DFSAttrPanel.Visible:=True;
@@ -4561,7 +4562,8 @@ begin
     //DFS and UEF
     if(Image.MajorFormatNumber=diAcornDFS)
     or(Image.MajorFormatNumber=diAcornUEF)
-    or(Image.MajorFormatNumber=diAcornRFS)then
+    or(Image.MajorFormatNumber=diAcornRFS)
+    or((Image.MajorFormatNumber=diDragon)and(Image.MinorFormatNumber<4))then
      //Tick/untick it
      cb_DFS_l.Ticked            :=Pos('L',temp)>0;
     //ADFS, SparkFS and ISO
@@ -4787,6 +4789,8 @@ begin
    or(Image.MajorFormatNumber=diAcornFS)   //Acorn FS
    or(Image.MajorFormatNumber=diDOSPlus)   //DOS Plus
    or(Image.MajorFormatNumber=diSinclair)  //Sinclair/Amstrad
+   or(Image.MajorFormatNumber=diDragon)    //Dragon
+   or(Image.MajorFormatNumber=diMSX)       //MSX tapes
    or(Image.ISOFormatNumber=diAcornADFS)then//ISO (ADFS)
     lb_FileType.Caption:=filetype;
    location:=''; //Default location string
@@ -5864,8 +5868,28 @@ begin
  index:=0;
  SaveImage.Filter:=Image.SaveFilter(index);
  if index=0 then index:=1;
+ //MSX and Dragon: their own types
+ if Image.MSXDisc then begin SaveImage.Filter:='MSX-DOS (*.dsk)|*.dsk'; index:=1; end;
+ if Image.MajorFormatNumber=diMSX then
+ begin
+  SaveImage.Filter:=_T('MSX tape')+' (*.cas)|*.cas';
+  index:=1;
+ end;
+ if Image.MajorFormatNumber=diDragon then
+ begin
+  if Image.MinorFormatNumber=4 then
+  begin
+   SaveImage.Filter:=_T('Dragon/CoCo tape')+' (*.cas)|*.cas';
+   index:=1;
+  end
+  else
+  begin
+   SaveImage.Filter:='Dragon VDK (*.vdk)|*.vdk|Dragon '+_T('raw sectors')+' (*.dsk)|*.dsk';
+   if Image.FormatExt='dsk' then index:=2 else index:=1;
+  end;
+ end;
  //Floppy discs can also be saved as ImageDisk or CFI (FDCOPY) files
- if Image.MajorFormatNumber<>diCommodore then
+ if not(Image.MajorFormatNumber in[diCommodore,diDragon,diMSX])then
  begin
   target:=Length(SaveImage.Filter.Split('|'))div 2;
   if Image.CanSaveIMD then
@@ -5948,7 +5972,7 @@ begin
  begin
   //If the name still has the extension first suggested, but another type
   //was chosen, the type chosen wins (in case the name was not changed)
-  if(Image.MajorFormatNumber in[diCommodore,diSinclair])
+  if(Image.MajorFormatNumber in[diCommodore,diSinclair,diDragon])
   and(LowerCase(ExtractFileExt(SaveImage.FileName))='.'+LowerCase(ext))
   and(SaveFilterExt(SaveImage.FilterIndex)<>'')
   and(SaveImage.FilterIndex<>index)then
@@ -7388,7 +7412,9 @@ begin
     //Set the edit box
     titles[side].Text:=title;
     titles[0].Enabled:=(not Image.AFSPresent)
-                    and(Image.MajorFormatNumber<>diSinclair);
+                    and(Image.MajorFormatNumber<>diSinclair)
+                    and(Image.MajorFormatNumber<>diDragon)
+                    and(Image.MajorFormatNumber<>diMSX);
     //Limit the length
     if Image.MajorFormatNumber=diAcornDFS  then titles[side].MaxLength:=12; //DFS
     if Image.MajorFormatNumber=diAcornADFS then
@@ -9743,6 +9769,19 @@ begin
     minor:=SelectMinor(NewImageForm.DOSOptions);
    end;
    //CD, DVD, Blu-ray
+   if NewImageForm.SystemOptions[11].Ticked then
+   begin
+    //MSX: discs are MSX-DOS (DOS, minors 6 and 7), or a tape
+    major:=diDOSPlus;
+    minor:=SelectMinor(NewImageForm.MSXOptions);
+    if minor=2 then begin major:=diMSX; minor:=0; end else inc(minor,6);
+   end;
+   if NewImageForm.SystemOptions[12].Ticked then
+   begin
+    //Dragon 32/64: DragonDOS discs, or a tape
+    major:=diDragon;
+    minor:=SelectMinor(NewImageForm.DragonOptions);
+   end;
    if NewImageForm.SystemOptions[10].Ticked then
    begin
     major:=diISO;
@@ -9808,6 +9847,8 @@ begin
      diSinclair,
      diAmiga,
      diISO,
+     diDragon,
+     diMSX,
      diDOSPlus   : ok:=Image.FormatFDD(major,minor,tracks);
      diSpark     : ok:=Image.FormatFDD(major,filename);
      diAcornUEF  : ok:=Image.FormatFDD(major);
@@ -9859,7 +9900,8 @@ begin
   //Attributes - DFS and UEF
   if(Image.MajorFormatNumber=diAcornDFS)
   or(Image.MajorFormatNumber=diAcornUEF)
-  or(Image.MajorFormatNumber=diAcornRFS)then
+  or(Image.MajorFormatNumber=diAcornRFS)
+  or((Image.MajorFormatNumber=diDragon)and(Image.MinorFormatNumber<4))then
    if cb_DFS_l.Ticked then att:=att+'L';
   //Attributes - ADFS
   if((Image.MajorFormatNumber=diAcornADFS)

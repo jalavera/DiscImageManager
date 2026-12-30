@@ -58,7 +58,8 @@ begin
  if GetDataLength>2*1024*1024 then exit;
  Result:=((ReadByte(0)=$EB)and(ReadByte(1)=$FE))      //Jumps to itself: MSX
        or(ReadString(3,-3)='MSX')
-       or(ReadByte($15)in[$F8,$FA,$FB]);               //Single sided 80 tracks
+       or((ReadByte($15)in[$F8,$FA,$FB])and(Read16b($1A)=1)  //Single sided 80 tracks
+          and(Read16b($13)*512=GetDataLength));
 end;
 
 {-------------------------------------------------------------------------------

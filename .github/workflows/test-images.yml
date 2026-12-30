@@ -41,6 +41,20 @@ jobs:
           bash tests/c64check.sh build/c64
           fpc -FuLazarusSource -FEbuild tests/cbmtest.lpr
           bash tests/cbmcheck.sh build/cbm
+      - name: Amiga, MSX and Dragon images (checked with amitools, mtools and a disc made by DragonDOS)
+        run: |
+          sudo apt-get install -y -q --no-install-recommends mtools
+          python3 -m pip install --user --break-system-packages -q amitools==0.11.0
+          export PATH="$HOME/.local/bin:$PATH"
+          fpc -FuLazarusSource -FEbuild tests/fstest.lpr
+          status=0
+          bash tests/amigacheck.sh build/amiga || status=1
+          bash tests/msxcheck.sh build/msx || status=1
+          # toolshed has a disc made by DragonDOS 1.0 in MAME: DIM must make the same
+          git clone -q --depth 1 https://github.com/nitros9project/toolshed.git build/toolshed || true
+          bash tests/dragoncheck.sh build/dragon "build/toolshed/unittest/testdata/dragondos mame.vdk" || status=1
+          bash tests/cascheck.sh build/cas || status=1
+          exit $status
       - name: ImageDisk, Teledisk and CFI floppy images
         run: |
           fpc -FuLazarusSource -FEbuild tests/cttest.lpr

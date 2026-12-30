@@ -1097,6 +1097,7 @@ type
   function UpdateDragonFileAttributes(filename,attributes: String): Boolean;
   function FormatDragon(minor: Byte): Boolean;
   function DragonReport: TStringList;
+  procedure DgSetVDK(vdk: Boolean);
   //MSX and Dragon tapes
   function CasIsMSX: Boolean;
   function CasIsTape: Boolean;

@@ -703,3 +703,33 @@ begin
  Result.Add('Disc Size: '+IntToStr(FPartitions[0].TotalSize)+' bytes');
  Result.Add('Free Space: '+IntToStr(FPartitions[0].FreeSpace)+' bytes');
 end;
+
+{-------------------------------------------------------------------------------
+Make the image a VDK (with its header), or raw sectors
+-------------------------------------------------------------------------------}
+procedure TDiscImage.DgSetVDK(vdk: Boolean);
+var
+ data: TDIByteArray=nil;
+ i,n : Cardinal;
+ hdr : array[0..11] of Byte=($64,$6B,$0C,$00,$10,$10,$00,$00,0,0,0,0);
+begin
+ if vdk=FDgVDK then exit;
+ n:=FDgTracks*FDgSPT*256;
+ SetLength(data,n);
+ for i:=0 to n-1 do data[i]:=ReadByte(FDgBase+i);
+ if vdk then
+ begin
+  hdr[8]:=FDgTracks;
+  hdr[9]:=FDgSPT div 18;
+  SetDataLength(12+n);
+  for i:=0 to 11 do WriteByte(hdr[i],i);
+  FDgBase:=12;
+ end
+ else
+ begin
+  SetDataLength(n);
+  FDgBase:=0;
+ end;
+ for i:=0 to n-1 do WriteByte(data[i],FDgBase+i);
+ FDgVDK:=vdk;
+end;

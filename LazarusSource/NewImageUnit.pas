@@ -75,7 +75,7 @@ type
   procedure ROMFSBinVersAdjClick(Sender: TObject; Button: TUDBtnType);
  private
   const
-   FFormats: array[0..10] of String=      ('Disc Filing System (DFS)',
+   FFormats: array[0..12] of String=      ('Disc Filing System (DFS)',
                                            'Advanced Disc Filing System (ADFS)',
                                            'Commodore 64/128',
                                            'Sinclair Spectrum +3/Amstrad',
@@ -85,7 +85,17 @@ type
                                            'Acorn File Server (AFS0)',
                                            'DOS Plus/DOS',
                                            'Acorn ROM FS',
-                                           'CD, DVD, Blu-ray');
+                                           'CD, DVD, Blu-ray',
+                                           'MSX',
+                                           'Dragon 32/64');
+   MSXFormats: array[0..2] of String=     ('MSX-DOS 720K (2DD)',
+                                           'MSX-DOS 360K (1DD)',
+                                           'Tape (CAS)');
+   DragonFormats: array[0..4] of String=  ('DragonDOS 40 tracks',
+                                           'DragonDOS 40 tracks, double sided',
+                                           'DragonDOS 80 tracks',
+                                           'DragonDOS 80 tracks, double sided',
+                                           'Tape (CAS)');
    OpticalFormats: array[0..7] of String=('CD-ROM 700 MB (ISO)',
                                            'CD-ROM 700 MB (BIN/CUE)',
                                            'DVD 4.7 GB',
@@ -158,6 +168,12 @@ type
   AFSOptions    : array of TRISCOSRadioBox;
   Optical       : TPanel;
   OpticalLabel  : TLabel;
+  MSXPanel,
+  DragonPanel   : TPanel;
+  MSXLabel,
+  DragonLabel   : TLabel;
+  MSXOptions,
+  DragonOptions : array of TRISCOSRadioBox;
   AmigaFS       : TPanel;
   AmigaFSLabel  : TLabel;
   AmigaFSOptions: array of TRISCOSRadioBox;
@@ -186,6 +202,8 @@ begin
  Spectrum.Visible     :=SystemOptions[3].Ticked;
  Amiga.Visible        :=SystemOptions[4].Ticked;
  AmigaFS.Visible      :=Amiga.Visible;
+ MSXPanel.Visible     :=SystemOptions[11].Ticked;
+ DragonPanel.Visible  :=SystemOptions[12].Ticked;
  AFS.Visible          :=SystemOptions[7].Ticked;
  DOS.Visible          :=SystemOptions[8].Ticked;
  ROMFS.Visible        :=SystemOptions[9].Ticked;
@@ -224,7 +242,9 @@ begin
                OR(SystemOptions[7].Ticked) //AFS
                OR(SystemOptions[8].Ticked) //DOS
                OR(SystemOptions[9].Ticked) //ROM FS
-               OR(SystemOptions[10].Ticked);//CD, DVD, Blu-ray
+               OR(SystemOptions[10].Ticked) //CD, DVD, Blu-ray
+               OR(SystemOptions[11].Ticked) //MSX
+               OR(SystemOptions[12].Ticked);//Dragon
 end;
 
 {-------------------------------------------------------------------------------
@@ -260,6 +280,8 @@ begin
  SetNativeOS(SpecOptions);
  SetNativeOS(AmigaOptions);
  SetNativeOS(AmigaFSOptions);
+ SetNativeOS(MSXOptions);
+ SetNativeOS(DragonOptions);
  SetNativeOS(DOSOptions);
  SetNativeOS(AFSOptions);
  SetNativeOS(OptOptions);
@@ -272,6 +294,8 @@ begin
  SpecOptions[MainForm.DIMReg.GetRegValI(  'DefaultSpecOptions',0)mod Length(SpecOptions)].Ticked:=True;
  AmigaOptions[MainForm.DIMReg.GetRegValI( 'DefaultAmigaOptions',0)].Ticked :=True;
  AmigaFSOptions[MainForm.DIMReg.GetRegValI('DefaultAmigaFSOptions',0)mod Length(AmigaFSOptions)].Ticked:=True;
+ MSXOptions[MainForm.DIMReg.GetRegValI('DefaultMSXOptions',0)mod Length(MSXOptions)].Ticked:=True;
+ DragonOptions[MainForm.DIMReg.GetRegValI('DefaultDragonOptions',0)mod Length(DragonOptions)].Ticked:=True;
  AFSOptions[MainForm.DIMReg.GetRegValI(   'DefaultAFSOptions',0)].Ticked   :=True;
  DOSOptions[MainForm.DIMReg.GetRegValI(   'DefaultDOSOptions',0)].Ticked   :=True;
  OptOptions[MainForm.DIMReg.GetRegValI(   'DefaultOptOptions',0)mod Length(OptOptions)].Ticked:=True;
@@ -359,6 +383,8 @@ begin
   SaveToRegistry('SpecOptions'  ,SpecOptions);
   SaveToRegistry('AmigaOptions' ,AmigaOptions);
   SaveToRegistry('AmigaFSOptions',AmigaFSOptions);
+  SaveToRegistry('MSXOptions'   ,MSXOptions);
+  SaveToRegistry('DragonOptions',DragonOptions);
   for index:=0 to High(AmigaFSOptions) do
    if AmigaFSOptions[index].Ticked then MainForm.Image.AmigaNewDosType:=index;
   SaveToRegistry('AFSOptions'   ,AFSOptions);
@@ -412,6 +438,25 @@ begin
  end;
  //Align the panel
  LPanel.Height:=LH-LLabel.Top;
+end;
+function MakePanel(var LLabel: TLabel;caption: String): TPanel;
+begin
+ Result:=TPanel.Create(Self);
+ Result.Parent:=Spectrum.Parent;
+ Result.BevelOuter:=bvNone;
+ Result.ParentBackground:=False;
+ Result.Color:=Spectrum.Color;
+ Result.OnPaint:=Spectrum.OnPaint;
+ Result.Visible:=False;
+ LLabel:=TLabel.Create(Result);
+ LLabel.Parent:=Result;
+ LLabel.Align:=alTop;
+ LLabel.Caption:=caption;
+ LLabel.Color:=SpectrumLabel.Color;
+ LLabel.Font.Assign(SpectrumLabel.Font);
+ LLabel.Transparent:=False;
+ LLabel.Layout:=SpectrumLabel.Layout;
+ LLabel.Height:=SpectrumLabel.Height;
 end;
 procedure RepositionPanel(LPanel: TPanel);
 begin
@@ -475,6 +520,13 @@ begin
  OpticalLabel.Height:=SpectrumLabel.Height;
  SetLength(OptOptions,Length(OpticalFormats));
  CreateRadioBoxes(OpticalLabel,Optical,OptOptions,OpticalFormats);
+ //MSX and Dragon ----------------------------------------------------------------
+ MSXPanel:=MakePanel(MSXLabel,'  MSX');
+ SetLength(MSXOptions,Length(MSXFormats));
+ CreateRadioBoxes(MSXLabel,MSXPanel,MSXOptions,MSXFormats);
+ DragonPanel:=MakePanel(DragonLabel,'  Dragon 32/64');
+ SetLength(DragonOptions,Length(DragonFormats));
+ CreateRadioBoxes(DragonLabel,DragonPanel,DragonOptions,DragonFormats);
  //Amiga Format ----------------------------------------------------------------
  //Set up the control array
  SetLength(AmigaOptions,Length(AmigaFormats));
@@ -548,6 +600,8 @@ begin
  RepositionPanel(C64);
  RepositionPanel(Spectrum);
  RepositionPanel(Optical);
+ RepositionPanel(MSXPanel);
+ RepositionPanel(DragonPanel);
  RepositionPanel(Amiga);
  AmigaFS.Width:=LWid;
  AmigaFS.Top:=Amiga.Top+Amiga.Height;

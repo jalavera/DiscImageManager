@@ -12,7 +12,7 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 ### General
 - **Interfície en català i en anglès**, amb un menú per triar l'idioma.
 - **Compilació automàtica** amb GitHub Actions per a Windows 64 bits, Windows 32 bits, macOS Intel i macOS Apple Silicon. Cada compilació de `main` publica una release. La release no espera les màquines de macOS: si el GitHub no en troba cap a temps, es publica igualment amb les versions de Windows (les de macOS es poden compilar al Mac amb un script).
-- **Proves automàtiques** (flux de treball "Test images"): imatges FAT, Commodore (també carregades amb l'emulador VICE), contenidors de disquet i cintes. Es fan a Linux i a Windows 32 bits.
+- **Proves automàtiques** (flux de treball "Test images"): imatges FAT, Commodore (també carregades amb l'emulador VICE), Amiga (comprovades amb amitools), MSX (amb mtools), Dragon (comparades amb un disc fet pel mateix DragonDOS), contenidors de disquet i cintes. Es fan a Linux i a Windows 32 bits.
 - **Desa com a:** l'extensió que es proposa al nom segueix el tipus d'imatge triat.
 - **Arrossegar arxius** de la llista cap al Finder o l'Explorador.
 - **Confirmació** abans de sobreescriure un arxiu que ja hi és.
@@ -81,6 +81,30 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
   - extreure les dades d'un bloc (.bin) o els seus polsos (.tap), inserir un bloc de dades o de capçalera o els polsos d'un altre .tap, i esborrar o moure blocs;
   - **Compacta:** treu els blocs que no són de cap arxiu i el soroll, ajunta les pauses seguides i les escurça. Si es vol, també treu tot el que no s'entén.
 
+### Commodore Amiga (.adf, .hdf)
+- **Escriptura refeta de cap a peu.** La d'abans espatllava els arxius dels discs FFS i deixava el mapa de blocs lliures malament. Ara totes les operacions (afegir, reemplaçar, esborrar, reanomenar, moure, crear directoris, canviar atributs i dates, i el nom del disc) mantenen el que AmigaDOS necessita: la suma de verificació de cada bloc, les cadenes de la taula de dispersió, el mapa de blocs lliures, la memòria cau dels directoris i les dates de modificació.
+- **Tots els sistemes de fitxers d'AmigaDOS**, de DOS\0 a DOS\7: OFS i FFS, amb noms internacionals, amb memòria cau de directoris i amb noms llargs (fins a 107 caràcters).
+- Els noms amb accents (Latin-1 a l'Amiga) es veuen i es desen bé.
+- **Discs durs amb RDB** (Rigid Disk Block), com els de WinUAE i FS-UAE: es tria la partició amb **Partició → Selecciona la partició**, com amb les particions de DOS. També s'obren les particions soles (.hdf sense RDB).
+- **Imatges noves:** en crear-ne una, es tria el sistema de fitxers.
+- Tot s'ha comprovat amb amitools (`xdftool fsck`, que també revisa la memòria cau dels directoris), en els dos sentits: imatges fetes per amitools i canviades per DIM, i al revés.
+
+### MSX: discs (.dsk) i cintes (.cas)
+- **Discs MSX-DOS** (MSX-DOS 1 i 2) de 720 KB (2DD) i 360 KB (1DD), també els de 8 sectors per pista. Es poden fer totes les operacions d'arxius dels discs DOS, subdirectoris inclosos.
+- Els discs sense BPB al sector d'arrencada (n'hi ha força de l'MSX-DOS 1) es reconeixen pel byte de mitjà de la FAT, com fa el mateix MSX. En desar-los, el BPB s'hi afegeix.
+- Es desen com a **.dsk**, i se'n poden fer de nous (720 KB i 360 KB), que l'MSX llegeix però no intenta arrencar.
+- **Cintes .cas:** llistar, extreure, afegir, esborrar i reanomenar arxius, i cintes noves.
+  - Arxius BASIC (CSAVE), ASCII (SAVE) i binaris (BSAVE). Els blocs dels carregadors propis es conserven tal com són.
+  - Els arxius surten tal com els té un disc MSX (BASIC amb $FF davant, binaris amb $FE i les adreces), de manera que es poden passar de la cinta al disc directament i s'hi poden carregar amb LOAD i BLOAD.
+- Comprovat amb mtools i amb un lector de cintes .cas fet a part.
+
+### Dragon 32/64: discs (.vdk, .dsk) i cintes (.cas)
+- **Discs DragonDOS** de 40 i 80 pistes, d'una cara i de dues: llistar, extreure, afegir, reemplaçar, esborrar, reanomenar i protegir arxius (atribut L), i discs nous.
+- Imatges **VDK** (amb capçalera) i **.dsk** de sectors en cru. En desar-les, es pot passar d'un tipus a l'altre.
+- Els sectors i les entrades del directori es reparteixen com ho fa la ROM del DragonDOS 1.0, i la còpia del directori de la pista 16 es manté al dia. Un disc nou amb els mateixos arxius surt **idèntic, byte per byte**, al que fa el DragonDOS 1.0 (comprovat amb un disc fet amb MAME).
+- Dels arxius BASIC i binaris se'n mostren el tipus i les adreces de càrrega i d'execució (de la capçalera de 9 bytes del DragonDOS).
+- **Cintes .cas** (Dragon i CoCo): llistar, extreure, afegir, esborrar i reanomenar arxius, i cintes noves. Els programes BASIC i de codi màquina surten amb la capçalera del DragonDOS, de manera que es poden copiar directament de la cinta a un disc.
+
 ### Spectrum +3, Amstrad CPC i PCW: discs (.dsk)
 - **Lectura i escriptura** de .dsk i .dsk estès: afegir, reemplaçar, reanomenar, esborrar i extreure arxius, canviar els atributs (només lectura, sistema, arxivat) i crear discs nous.
 - Formats: **Amstrad CPC Data i System**, **Spectrum +3** i **Amstrad PCW** de 180 KB i 720 KB. El format es reconeix pels sectors i pel bloc d'especificació del sector 0, amb blocs d'1 KB i de 2 KB i apuntadors de 8 o 16 bits.
@@ -141,7 +165,7 @@ En aquest fork s'hi han afegit canvis propis, pensats sobretot per treballar amb
 - DOS Plus (BBC Master 512): lectura i escriptura
 - MS-DOS FAT12, FAT16 i FAT32, amb noms llargs: lectura i escriptura
 - Commodore 1541 (no de 40 pistes), 1571 i 1581: lectura i escriptura
-- Commodore AmigaDOS, disquets i discs durs, OFS i FFS: lectura i escriptura (FFS no està provat del tot). Encara no hi ha memòria cau de directoris ni caràcters internacionals, ni s'admeten estructures de disc rígid (RDB).
+- Commodore AmigaDOS, disquets i discs durs, OFS i FFS: lectura i escriptura (en aquest fork, tots els sistemes de fitxers d'AmigaDOS i els discs durs amb RDB: vegeu més amunt)
 - Sinclair Spectrum +3 i Amstrad: només lectura (en aquest fork, lectura i escriptura: vegeu més amunt)
 - ISO 9660 i Joliet: només lectura (en aquest fork, CD, DVD i Blu-ray amb lectura i escriptura: vegeu més amunt)
 

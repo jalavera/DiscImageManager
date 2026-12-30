@@ -403,6 +403,9 @@ begin
   Result:=SaveContainer(filename,ext);
   exit;
  end;
+ //Dragon discs: a VDK, or raw sectors (the header is put on or taken off)
+ if(GetMajorFormatNumber=diDragon)and(GetMinorFormatNumber<4)then
+  if((ext='.dsk')and FDgVDK)or((ext='.vdk')and not FDgVDK)then DgSetVDK(ext='.vdk');
  if GetMajorFormatNumber<>diAcornUEF then //Not CFS
  begin
   //Create the stream
