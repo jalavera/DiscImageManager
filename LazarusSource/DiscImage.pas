@@ -226,6 +226,7 @@ var
   diAcornRFS   = $00B;
   diISO        = $00C;
   diDragon     = $00D;
+  diMSX        = $00E;
   diInvalidImg = $FFFF;//This doesn't have a minor format, so this is 16 bit
   diMaster512  = $01; //FATType
   diFAT12      = $12; //FATType
@@ -462,6 +463,16 @@ type
   TAmAddr       = {$IFDEF CPU64}Int64{$ELSE}Cardinal{$ENDIF};
   TAmBlocks     = array of Cardinal;
   TDgInts       = array of Integer;
+  //A file on an MSX or Dragon tape
+  TCasFile      = record
+   Name         : String;
+   Kind         : Byte;         //0 a block of its own, 1 BASIC, 2 ASCII/data, 3 binary
+   Data         : TDIByteArray;
+   First,Count  : Integer;      //Its blocks on the tape
+   Load,Exec    : Cardinal;
+   Ascii,Gaps   : Boolean;      //Dragon: the flags of the name block
+   Raw          : Byte;         //Dragon: the type of a block of its own
+  end;
   {$IFDEF CPU64}
   //A single resident page of the streamed (read-only) backend cache
   TDIPage       = record
@@ -539,6 +550,8 @@ type
   FDgTracks,                    //  tracks
   FDgSPT        : Byte;         //  sectors a track (18, or 36 double sided)
   FDgVDK        : Boolean;      //  a VDK image (with a header)
+  FCasFiles     : array of TCasFile;//MSX and Dragon tapes
+  FCasBad       : Integer;      //  Dragon blocks with a bad checksum
   FAmBase       : TAmAddr;      //Amiga: where the open partition starts
   FAmBlocks,                    //  how many blocks it has
   FAmRes,                       //  reserved blocks at its start
@@ -1084,6 +1097,24 @@ type
   function UpdateDragonFileAttributes(filename,attributes: String): Boolean;
   function FormatDragon(minor: Byte): Boolean;
   function DragonReport: TStringList;
+  //MSX and Dragon tapes
+  function CasIsMSX: Boolean;
+  function CasIsTape: Boolean;
+  procedure CasMSXBlocks(var blocks: TDIByteArrayList);
+  procedure CasDragonBlocks(var blocks: TDIByteArrayList);
+  function ID_Cas: Boolean;
+  procedure CasDecode;
+  function CasFileData(i: Integer): TDIByteArray;
+  function ReadCasTape: Boolean;
+  function FileExistsInTape(const name: String;upto: Integer): Boolean;
+  function CasIndex(filename: String): Integer;
+  function ExtractCasFile(filename: String;var buffer: TDIByteArray): Boolean;
+  procedure CasRebuild;
+  function WriteCasFile(var file_details: TDirEntry;var buffer: TDIByteArray): Integer;
+  function DeleteCasFile(filename: String): Boolean;
+  function RenameCasFile(oldfilename: String;var newfilename: String): Integer;
+  function FormatCas(msx: Boolean): Boolean;
+  function CasReport: TStringList;
   //Acorn CFS Routines
   function ID_CFS: Boolean;
   function ReadUEFFile: Boolean;
@@ -1231,7 +1262,7 @@ type
   //Private constants
   const
    //Formats
-   FFormatString: array[0..$D] of String = ('DFS',
+   FFormatString: array[0..$E] of String = ('DFS',
                                             'Acorn ADFS',
                                             'Commodore',
                                             'Spectrum/Amstrad',
@@ -1244,7 +1275,8 @@ type
                                             'DOS',
                                             'Acorn ROM FS',
                                             'ISO',
-                                            'DragonDOS');
+                                            'Dragon',
+                                            'MSX');
    //When the change of number of sectors occurs on Commodore 1541/1571 discs
    CDRhightrack : array[0..8] of Integer = (71,66,60,53,36,31,25,18, 1);
    //Number of sectors per track (Commodore 1541/1571)
@@ -1512,6 +1544,7 @@ type
   property AmigaNewDosType:     Byte          read FAmNewType write FAmNewType;
   property AmigaDosType:        Byte          read FAmDosType;
   property MSXDisc:             Boolean       read FMSX;
+  function MoveCasFile(i,dir: Integer): Boolean;
   {$IFDEF CPU64}
   property Streamed:            Boolean       read FStreamed;
   property StreamThreshold:     Int64         read FStreamThreshold
@@ -1587,7 +1620,8 @@ sub units. This is so each filing system can have it's own methods.}
 {$INCLUDE 'DiscImage_ZXTape.pas'}   //Spectrum and Amstrad CPC tapes
 {$INCLUDE 'DiscImage_Spectrum.pas'} //Module for Spectrum +3/Amstrad DSK
 {$INCLUDE 'DiscImage_Amiga.pas'}
-{$INCLUDE 'DiscImage_Dragon.pas'}   //Module for Dragon 32/64 DragonDOS    //Module for Commodore AmigaDOS
+{$INCLUDE 'DiscImage_Dragon.pas'}   //Module for Dragon 32/64 DragonDOS
+{$INCLUDE 'DiscImage_Cas.pas'}      //Module for MSX and Dragon tapes    //Module for Commodore AmigaDOS
 {$INCLUDE 'DiscImage_CFS.pas'}      //Module for Acorn Cassette Filing System (UEF)
 {$INCLUDE 'DiscImage_RFS.pas'}      //Module for Acorn ROM FS
 {$INCLUDE 'DiscImage_Spark.pas'}    //Module for SparkFS

@@ -132,7 +132,7 @@ Convert a format word to a string
 -------------------------------------------------------------------------------}
 function TDiscImage.FormatToString: String;
 const
- SUB : array[0..$D] of array[0..15] of String =
+ SUB : array[0..$E] of array[0..15] of String =
  (('Acorn SSD','Acorn DSD','Watford SSD','Watford DSD','','Acorn/Watford DSD','','Watford/Acorn DSD','','','','','','','',''),
   ('S','M','L','D','E','E+','F','F+','','','','','','','Hybrid','Hard Disc'),
   ('1541','1571','1581','1541 40 Track','1571 80 Track','T64 Tape','TAP Tape','','','','','','','','',''),
@@ -146,7 +146,8 @@ const
   ('Plus','FAT12','FAT16','FAT32','','','','','','','','','','','',''),
   ('','','','','','','','','','','','','','','',''),
   ('9660','Joilet','Joilet','Joilet','','','','','','','','','','','',''),
-  ('40 Track','40 Track Double Sided','80 Track','80 Track Double Sided','','','','','','','','','','','',''));
+  ('DOS 40 Track','DOS 40 Track Double Sided','DOS 80 Track','DOS 80 Track Double Sided','Tape (CAS)','','','','','','','','','','',''),
+  ('Tape (CAS)','','','','','','','','','','','','','','',''));
 begin
  Result:='';
  //CD, DVD and Blu-ray: the file systems on it
@@ -199,7 +200,7 @@ Convert a format byte to an extension
 -------------------------------------------------------------------------------}
 function TDiscImage.FormatToExt: String;
 const
- EXT : array[0..$D] of array[0..15] of String =
+ EXT : array[0..$E] of array[0..15] of String =
  (('ssd','dsd','ssd','dsd','','dsd','','dsd','','','','','','','',''),//DFS
   ('ads','adm','adl','adf','adf','adf','adf','adf','','','','','','','dat','hdf'),//ADFS
   ('d64','d71','d81','d64','d71','t64','tap','','','','','','','','',''),//Commodore 64
@@ -213,7 +214,8 @@ const
   ('img','img','img','img','','','','','','','','','','','',''),//DOS and DOS Plus (raw images)
   ('rom','','','','','','','','','','','','','','',''),//ROM FS
   ('iso','iso','iso','iso','','','','','','','','','','','',''),//ISO
-  ('vdk','vdk','vdk','vdk','','','','','','','','','','','','')//Dragon
+  ('vdk','vdk','vdk','vdk','cas','','','','','','','','','','',''),//Dragon
+  ('cas','','','','','','','','','','','','','','','')//MSX
   );
 begin
  Result:='img';
@@ -221,7 +223,7 @@ begin
   if GetMinorFormatNumber<=High(EXT[GetMajorFormatNumber]) then
    Result:=EXT[GetMajorFormatNumber,GetMinorFormatNumber];
  if FMSX and(GetMajorFormatNumber=diDOSPlus)then Result:='dsk'; //MSX discs are .dsk
- if(GetMajorFormatNumber=diDragon)and not FDgVDK then Result:='dsk'; //Raw sectors
+ if(GetMajorFormatNumber=diDragon)and(GetMinorFormatNumber<4)and not FDgVDK then Result:='dsk'; //Raw sectors
 end;
 
 {-------------------------------------------------------------------------------
