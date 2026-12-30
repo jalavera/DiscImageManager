@@ -201,6 +201,10 @@ type
  function PetGraphic(u: Cardinal): Integer;
  function PetNextChar(const s: String;var i: Integer): Cardinal;
  function PetPlainText(const s: String): String;
+ //Commodore names shown in the shifted (lower case) character set: letters
+ //swap case, and the graphics that are letters there become letters
+var
+ PetShifted: Boolean=False;
  function CDRMemoryName(addr: Integer): String;
  function CDRBasicLines(const b: TDIByteArray): Integer;
  function CDRHasSys(const b: TDIByteArray): Boolean;
@@ -510,7 +514,9 @@ type
   FTapBlocks    : TTapBlockList;//  the blocks of the tape
   FTapCyc       : TTapCardinals;//  length of each pulse (cycles) (whole waves)
   FTapPOfs      : TTapCardinals;//  where each pulse is in the file
-  FCtKind       : Byte;         //Opened from a container: 0 none, 1 IMD, 2 TD0, 3 CFI
+  FCtKind       : Byte;         //Opened from a container: 0 none, 1 IMD, 2 TD0, 3 CFI, 4 G64
+  FG64Orig      : TDIByteArray; //G64: the file as it was opened
+  FG64Pos       : array of array of Integer; //  where the data block of each sector is (bits)
   FCtTracks     : TCtTrackList; //Tracks and sectors of that container
   FCtComment    : String;       //IMD/TD0 comment
   FCtRawLen     : Int64;        //Length of the raw image made from it
@@ -858,6 +864,7 @@ type
   function RenameCDRFile(oldfilename: String;var newfilename: String):Integer;
   function DeleteCDRFile(filename: String):Boolean;
   function UpdateCDRFileAttributes(filename,attributes: String): Boolean;
+  function CDRUsedSlots(d: Integer): TCDRList;
   function CreateCDRDirectory(dirname,parent,attributes: String): Integer;
   function CDRReport{(CSV: Boolean)}: TStringList;
   //Commodore helpers
@@ -896,12 +903,14 @@ type
   function CtDecodeIMD: Boolean;
   function CtDecodeTD0: Boolean;
   function CtDecodeCFI: Boolean;
+  function CtDecodeG64: Boolean;
   procedure CtAssemble;
   function CtGeometry(var tracks: TCtTrackList;var tracklen: Cardinal): Boolean;
   procedure CtCheckUnknown;
   function CtGuessDOS(var shift: Boolean): Integer;
   function CtEncodeIMD: TDIByteArray;
   function CtEncodeCFI: TDIByteArray;
+  function CtEncodeG64: TDIByteArray;
   //Commodore TAP files (raw tape)
   function CDRIsTap: Boolean;
   function ID_TAP: Boolean;
@@ -1447,6 +1456,12 @@ type
   function OptNode(dir,entry: Integer): TODNode;
   function OptExtractToFile(dir,entry: Integer;dest: String): Boolean;
   function OptAddHostFile(var file_details: TDirEntry;hostfile: String): Integer;
+  //Commodore discs: arranging the directory and validating the disc
+  function CDRCanArrange: Boolean;
+  function CDRMoveEntry(d,from,dest: Integer): Boolean;
+  function CDRInsertSeparator(d,at: Integer;name: String): Boolean;
+  function CDRValidate(fix: Boolean;report: TStringList): Integer;
+  function CDRRenameEntry(d,index: Integer;name: String): Boolean;
   function OptDeepScan(progress: TNotifyEvent): Integer;
   function OptDefaultOptions: TODBuildOptions;
   function OptCapacity: Int64;
@@ -1459,6 +1474,19 @@ type
 //Names shown for what DIM finds hidden on CDs, DVDs and Blu-ray discs
 var
  OptLabelSessions  : String='[Earlier sessions]';
+ //Messages of the Commodore validation (translated by the program)
+ CDRValMsg1: String='%s uses the system sector %d/%d';
+ CDRValMsg2: String='%s and %s share the sector %d/%d';
+ CDRValMsg3: String='%s was never closed (a "splat" file): kept as it is';
+ CDRValMsg4: String='%s: its chain of sectors is broken';
+ CDRValMsg5: String='%s: its side sectors are broken';
+ CDRValMsg6: String='%s: the directory says %d blocks, it uses %d';
+ CDRValMsg7: String='%d blocks are marked as used in the BAM but no file uses them';
+ CDRValMsg8: String='%d blocks that files use are marked as free in the BAM';
+ CDRValMsg9: String='The BAM and the block counts have been written again';
+ CDRValMsg10: String='The disc is correct: the BAM matches the files';
+ CDRValMsg11: String='%d tracks have a wrong count of free blocks in the BAM';
+
  OptLabelSession   : String='Session';
  OptLabelDeleted   : String='[Deleted]';
  OptLabelDeletedOne: String='Deleted';

@@ -5,6 +5,8 @@ program audiotest;
   audiotest copy <in.wav|in.flac> <out.wav|out.flac>   (read and write: codec tests)
   audiotest compare <tape> <in.wav|in.flac> <target> [ntsc]
      (the recording read into a tape must hold the same files as the tape)
+  audiotest merge <spectrum|cpc> <out> <in1> <in2> ...   (recordings combined)
+  audiotest mkuef <out.uef>   (an Acorn tape with four files, made by DIM)
   audiotest roundtrip <tape> <c64|vic20|c16|spectrum|cpc> <dir> [ntsc]
      (the tape as WAV and as FLAC, both read back: the files must be the same)}
 {$MODE objFPC}{$H+}
@@ -13,6 +15,7 @@ var
  A: TAudio; err: String; b: TAudioBytes; F: TFileStream; rep: TAudioReport;
  t: TAudioTarget; rate,bits: Integer;
  fmt: String; fails: Integer=0; fi: Integer;
+ many: array of TAudioBytes; fixed,still: Integer;
 const Fmts: array[0..1] of String=('wav','flac');
 
 function Listing(const fn: String): String;
@@ -36,10 +39,31 @@ begin
  end;
 end;
 
+procedure MakeUEFTape(const fn: String);
+const sizes: array[0..3] of Integer=(10,256,700,5000);
+var d: TDiscImage; E: TDirEntry; buf: TDIByteArray; i,k: Integer;
+begin
+ d:=TDiscImage.Create;
+ d.FormatFDD(diAcornUEF,0,0);
+ for k:=0 to 3 do
+ begin
+  buf:=nil;
+  SetLength(buf,sizes[k]);
+  for i:=0 to sizes[k]-1 do buf[i]:=(i*7+k*13)AND $FF;
+  FillChar(E,SizeOf(E),0);
+  E.Filename:='FILE'+IntToStr(k);
+  E.Parent:=d.Disc[0].Directory;
+  E.LoadAddr:=$1900+k; E.ExecAddr:=$8023; E.Length:=sizes[k];
+  d.WriteFile(E,buf);
+ end;
+ if not d.SaveToFile(fn) then begin writeln('FAIL cannot save ',fn); halt(1); end;
+ d.Free;
+end;
+
 function Target(const s: String): TAudioTarget;
 begin
  case s of 'vic20': Result:=atVIC20; 'c16': Result:=atC16; 'spectrum': Result:=atSpectrum;
-  'cpc': Result:=atCPC; else Result:=atC64; end;
+  'cpc': Result:=atCPC; 'acorn': Result:=atAcorn; else Result:=atC64; end;
 end;
 
 begin
@@ -95,6 +119,29 @@ begin
   F:=TFileStream.Create(GetTempDir+'audiotest'+AudioTargetExt(t),fmCreate); F.WriteBuffer(b[0],Length(b)); F.Free;
   if Listing(ParamStr(2))=Listing(GetTempDir+'audiotest'+AudioTargetExt(t)) then writeln('ok')
   else begin writeln('FAIL files differ'); halt(1); end;
+ end
+ else if ParamStr(1)='merge' then
+ begin
+  t:=Target(ParamStr(2));
+  SetLength(many,ParamCount-3);
+  for fi:=4 to ParamCount do
+  begin
+   if not AudioLoad(ParamStr(fi),A,err) then begin writeln('FAIL read: ',err); halt(1); end;
+   AudioToTape(A,t,False,True,many[fi-4],rep);
+   writeln(ParamStr(fi),': blocks ',rep.Blocks,' bad ',rep.BadSums);
+  end;
+  b:=MergeTZX(many,t=atCPC,fixed,still);
+  F:=TFileStream.Create(ParamStr(3),fmCreate); F.WriteBuffer(b[0],Length(b)); F.Free;
+  writeln('fixed ',fixed,' still bad ',still);
+ end
+ else if ParamStr(1)='same' then
+ begin
+  //Do two tapes hold the same files? (the second may have any extension)
+  if Listing(ParamStr(2))=Listing(ParamStr(3)) then halt(0) else halt(1);
+ end
+ else if ParamStr(1)='mkuef' then
+ begin
+  MakeUEFTape(ParamStr(2));
  end
  else if ParamStr(1)='copy' then
  begin

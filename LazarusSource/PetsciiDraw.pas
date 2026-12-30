@@ -38,6 +38,14 @@ begin
  end;
 end;
 
+//A row of the drawing of a graphic ($100: the tick of the shifted set)
+function Glyph(g,row: Integer): Byte;
+const
+ Tick: array[0..7] of Byte=($00,$01,$03,$06,$8C,$D8,$70,$20);
+begin
+ if g=$100 then Result:=Tick[row] else Result:=PetGlyph[g,row];
+end;
+
 //Width of one graphic: a wide letter, as the C64 characters are square
 function CellWidth(C: TCanvas): Integer;
 begin
@@ -84,6 +92,14 @@ begin
   u:=PetNextChar(s,i);
   if u=PetVS then continue; //Nothing to see
   g:=PetGraphic(u);
+  if PetShifted then
+  begin
+   //Shifted set: A-Z are lower case, the graphics $C1-$DA are the capitals,
+   //$BA is a tick
+   if(u>=Ord('A'))and(u<=Ord('Z'))then begin run:=run+Chr(u+32); continue; end;
+   if(g>=$C1)and(g<=$DA)then begin run:=run+Chr(g-$80); continue; end;
+   if g=$BA then g:=$100;
+  end;
   if g<0 then run:=run+Copy(s,j,i-j)
   else
   begin
@@ -94,7 +110,7 @@ begin
     C.Brush.Color:=C.Font.Color;
     for row:=0 to 7 do
      for col:=0 to 7 do
-      if(PetGlyph[g,row]and($80 shr col))<>0 then
+      if(Glyph(g,row)and($80 shr col))<>0 then
       begin
        px0:=x+(col*w)div 8;
        px1:=x+((col+1)*w)div 8;

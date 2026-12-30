@@ -482,6 +482,14 @@ type
   procedure OptScanClick(Sender: TObject);
   procedure TapeAudioReadClick(Sender: TObject);
   procedure TapeAudioSaveClick(Sender: TObject);
+  procedure TapeAudioPlayClick(Sender: TObject);
+  procedure CBMMoveClick(Sender: TObject);
+  procedure CBMSeparatorClick(Sender: TObject);
+  procedure CBMPetNameClick(Sender: TObject);
+  procedure CBMValidateClick(Sender: TObject);
+  procedure PetShiftedClick(Sender: TObject);
+  function CBMSelected(var d,index: Integer): Boolean;
+  procedure CBMReselect(d,index: Integer);
   function TapFilter: Integer;
   procedure BackupClick(Sender: TObject);
   procedure MakeBackup(filename: String);
@@ -574,6 +582,13 @@ type
    menuOptScan,
    menuTapeAudioRead,
    menuTapeAudioSave,
+   menuTapeAudioPlay,
+   menuCBMUp,
+   menuCBMDown,
+   menuCBMSep,
+   menuCBMPetName,
+   menuCBMValidate,
+   menuPetShifted,
    menuBackup          :TMenuItem;
    FMakeBackup         :Boolean; //Keep a .bak copy of each image opened
    TreePopupNode       :TTreeNode;
@@ -786,7 +801,7 @@ implementation
 
 uses
 {$IFNDEF DIMCONSOLE}
-  OpticalUI,TapeAudioUI,AboutUnit,NewImageUnit,ImageDetailUnit,ProgressUnit,SearchUnit,
+  OpticalUI,TapeAudioUI,CBMToolsUI,AboutUnit,NewImageUnit,ImageDetailUnit,ProgressUnit,SearchUnit,
   CustomDialogueUnit,ErrorLogUnit,SettingsUnit,ImportSelectorUnit,
   PWordEditorUnit,AFSPartitionUnit,ChangeInterleaveUnit,CSVPrefUnit,
   ImageReportUnit,FileDragOut,UnknownDiscUnit,TapeViewUnit,{$ENDIF}ConsoleAppUnit,DIMLang;
@@ -2324,6 +2339,20 @@ begin
  TranslatedForms.Clear;
  TranslateAllForms;
  OpticalTranslate;
+ CBMToolsTranslate;
+ if menuCBMUp<>nil then
+ begin
+  menuTapeAudioRead.Caption:=_T('Read a tape from a sound recording (WAV, FLAC)...');
+  menuTapeAudioSave.Caption:=_T('Save the tape as sound (WAV, FLAC)...');
+  if menuTapeAudioPlay.Tag=1 then menuTapeAudioPlay.Caption:=_T('Stop playing the tape')
+  else menuTapeAudioPlay.Caption:=_T('Play the tape (through the sound output)');
+  menuCBMUp.Caption      :=_T('Move up in the directory');
+  menuCBMDown.Caption    :=_T('Move down in the directory');
+  menuCBMSep.Caption     :=_T('Insert a separator line');
+  menuCBMPetName.Caption :=_T('Edit the name with PETSCII characters...');
+  menuCBMValidate.Caption:=_T('Validate the disc...');
+  menuPetShifted.Caption :=_T('Commodore names in lower case (shifted set)');
+ end;
  if Image.FormatNumber<>diInvalidImg then UpdateImageInfo;
 end;
 
@@ -2395,6 +2424,16 @@ begin
     or((Image.MajorFormatNumber=diSinclair)and(Image.MinorFormatNumber in[2,3,4])));
  if menuOptScan<>nil then menuOptScan.Enabled:=(Image<>nil)and Image.IsOptical;
  if menuTapeAudioSave<>nil then menuTapeAudioSave.Enabled:=TapeAudioCanExport(Image);
+ if menuTapeAudioPlay<>nil then
+  menuTapeAudioPlay.Enabled:=TapeAudioCanExport(Image)or TapeAudioPlaying;
+ if menuCBMUp<>nil then
+ begin
+  menuCBMUp.Enabled      :=(Image<>nil)and Image.CDRCanArrange;
+  menuCBMDown.Enabled    :=menuCBMUp.Enabled;
+  menuCBMSep.Enabled     :=menuCBMUp.Enabled;
+  menuCBMValidate.Enabled:=menuCBMUp.Enabled;
+  menuCBMPetName.Enabled :=menuCBMUp.Enabled;
+ end;
  if menuSortFiles<>nil then menuSortFiles.Enabled:=ok;
  if btn_SortFiles<>nil then btn_SortFiles.Enabled:=ok;
  //Change Attributes needs something selected (the root means everything)
@@ -2536,6 +2575,111 @@ end;
 {------------------------------------------------------------------------------}
 //A tape from a sound recording, and a tape as sound
 {------------------------------------------------------------------------------}
+{------------------------------------------------------------------------------}
+//Commodore discs: the entry selected (its directory and place in it)
+{------------------------------------------------------------------------------}
+function TMainForm.CBMSelected(var d,index: Integer): Boolean;
+var Node: TTreeNode;
+begin
+ Result:=False;
+ d:=0; index:=-1;
+ if(Image=nil)or not Image.CDRCanArrange then exit;
+ Node:=DirList.Selected;
+ if Node=nil then exit;
+ //A directory (the root or a 1581 partition) selected: before its first entry
+ if Node.Parent=nil then
+ begin
+  d:=TMyTreeNode(Node).DirRef;
+  if d<0 then d:=0;
+  index:=-1;
+  exit(True);
+ end;
+ //(the listing must be in the order of the disc, not sorted by a column)
+ if HeaderSortCol<>-1 then
+ begin
+  ReportError(_T('Show the listing in the order of the disc (not sorted by a column) to arrange it'));
+  exit;
+ end;
+ d:=TMyTreeNode(Node.Parent).DirRef;
+ if d<0 then d:=0;
+ index:=Node.Index;
+ Result:=True;
+end;
+
+//After a change: show the image again, with that entry selected
+procedure TMainForm.CBMReselect(d,index: Integer);
+var Node: TTreeNode; i: Integer;
+begin
+ HasChanged:=True;
+ ShowNewImage(Image.Filename);
+ UpdateImageInfo;
+ //Find the node of the directory, then the entry in it
+ Node:=nil;
+ for i:=0 to DirList.Items.Count-1 do
+  if(TMyTreeNode(DirList.Items[i]).IsDir)and(TMyTreeNode(DirList.Items[i]).DirRef=d)then
+  begin
+   Node:=DirList.Items[i];
+   break;
+  end;
+ if Node=nil then exit;
+ Node.Expand(False);
+ if(index>=0)and(index<Node.Count)then Node:=Node.Items[index];
+ DirList.Selected:=Node;
+ Node.MakeVisible;
+ DirListChange(DirList,Node);
+end;
+
+procedure TMainForm.CBMMoveClick(Sender: TObject);
+var d,index,dest: Integer;
+begin
+ if not CBMSelected(d,index) then exit;
+ if index<0 then exit;
+ dest:=index+TMenuItem(Sender).Tag;
+ if(dest<0)or(dest>=Length(Image.Disc[d].Entries))then exit;
+ if Image.CDRMoveEntry(d,index,dest) then CBMReselect(d,dest);
+end;
+
+procedure TMainForm.CBMSeparatorClick(Sender: TObject);
+var d,index: Integer; nm: String;
+begin
+ if not CBMSelected(d,index) then exit;
+ //A line of 16 horizontal lines, to be changed as wanted
+ nm:=StringOfChar('-',16);
+ if not PetsciiNameDialog(nm,_T('Insert a separator line')) then exit;
+ if Image.CDRInsertSeparator(d,index+1,nm) then CBMReselect(d,index+1)
+ else ReportError(_T('The directory is full'));
+end;
+
+procedure TMainForm.CBMPetNameClick(Sender: TObject);
+var d,index: Integer; nm: String;
+begin
+ if not CBMSelected(d,index) then exit;
+ if index<0 then
+ begin
+  //The disc name
+  nm:=Image.Title(0);
+  if not PetsciiNameDialog(nm,_T('Edit the name with PETSCII characters')) then exit;
+  if Image.UpdateDiscTitle(nm,0) then CBMReselect(d,-1);
+  exit;
+ end;
+ nm:=Image.Disc[d].Entries[index].Filename;
+ if not PetsciiNameDialog(nm,_T('Edit the name with PETSCII characters')) then exit;
+ if Image.CDRRenameEntry(d,index,nm) then CBMReselect(d,index);
+end;
+
+procedure TMainForm.CBMValidateClick(Sender: TObject);
+begin
+ if(Image=nil)or not Image.CDRCanArrange then exit;
+ if CBMValidateDialog(Image) then CBMReselect(0,-1);
+end;
+
+procedure TMainForm.PetShiftedClick(Sender: TObject);
+begin
+ PetShifted:=menuPetShifted.Checked;
+ DIMReg.SetRegValB('PetShifted',PetShifted);
+ if Image<>nil then ShowNewImage(Image.Filename);
+end;
+
 procedure TMainForm.TapeAudioReadClick(Sender: TObject);
 var f: String;
 begin
@@ -2543,6 +2687,25 @@ begin
  if f<>'' then
   if AskConfirm(_T('Open the tape that has been made?'),[_T('Yes'),_T('No')])=mrOK then
    if QueryUnsaved then OpenImage(f);
+end;
+
+procedure TMainForm.TapeAudioPlayClick(Sender: TObject);
+var r: String;
+begin
+ //Playing (or it was, and has finished): stop
+ if menuTapeAudioPlay.Tag=1 then
+ begin
+  TapeAudioStop;
+  menuTapeAudioPlay.Tag:=0;
+  menuTapeAudioPlay.Caption:=_T('Play the tape (through the sound output)');
+  if not TapeAudioPlaying then exit;
+ end;
+ if Image=nil then exit;
+ r:=TapeAudioPlay(Image);
+ if r='cancelled' then exit;
+ if r<>'' then begin ReportError(r); exit; end;
+ menuTapeAudioPlay.Tag:=1;
+ menuTapeAudioPlay.Caption:=_T('Stop playing the tape');
 end;
 
 procedure TMainForm.TapeAudioSaveClick(Sender: TObject);
@@ -5425,6 +5588,45 @@ begin
  menuTapeAudioSave.OnClick:=@TapeAudioSaveClick;
  menuTapeAudioSave.Enabled:=False;
  menuDefrag.Parent.Insert(menuTapeAudioRead.MenuIndex+1,menuTapeAudioSave);
+ menuTapeAudioPlay:=TMenuItem.Create(menuDefrag.Parent);
+ menuTapeAudioPlay.Caption:=_T('Play the tape (through the sound output)');
+ menuTapeAudioPlay.OnClick:=@TapeAudioPlayClick;
+ menuTapeAudioPlay.Enabled:=False;
+ menuDefrag.Parent.Insert(menuTapeAudioSave.MenuIndex+1,menuTapeAudioPlay);
+ //Commodore discs: arranging the directory, PETSCII names, validating
+ menuCBMUp:=TMenuItem.Create(menuDefrag.Parent);
+ menuCBMUp.Caption:=_T('Move up in the directory');
+ menuCBMUp.Tag:=-1;
+ menuCBMUp.ShortCut:=ShortCut(38,[ssCtrl,ssShift]);
+ menuCBMUp.OnClick:=@CBMMoveClick;
+ menuDefrag.Parent.Insert(menuTapeAudioPlay.MenuIndex+1,menuCBMUp);
+ menuCBMDown:=TMenuItem.Create(menuDefrag.Parent);
+ menuCBMDown.Caption:=_T('Move down in the directory');
+ menuCBMDown.Tag:=1;
+ menuCBMDown.ShortCut:=ShortCut(40,[ssCtrl,ssShift]);
+ menuCBMDown.OnClick:=@CBMMoveClick;
+ menuDefrag.Parent.Insert(menuCBMUp.MenuIndex+1,menuCBMDown);
+ menuCBMSep:=TMenuItem.Create(menuDefrag.Parent);
+ menuCBMSep.Caption:=_T('Insert a separator line');
+ menuCBMSep.OnClick:=@CBMSeparatorClick;
+ menuDefrag.Parent.Insert(menuCBMDown.MenuIndex+1,menuCBMSep);
+ menuCBMPetName:=TMenuItem.Create(menuDefrag.Parent);
+ menuCBMPetName.Caption:=_T('Edit the name with PETSCII characters...');
+ menuCBMPetName.OnClick:=@CBMPetNameClick;
+ menuDefrag.Parent.Insert(menuCBMSep.MenuIndex+1,menuCBMPetName);
+ menuCBMValidate:=TMenuItem.Create(menuDefrag.Parent);
+ menuCBMValidate.Caption:=_T('Validate the disc...');
+ menuCBMValidate.OnClick:=@CBMValidateClick;
+ menuDefrag.Parent.Insert(menuCBMPetName.MenuIndex+1,menuCBMValidate);
+ //Shown in the shifted (lower case) set
+ menuPetShifted:=TMenuItem.Create(ViewMenu);
+ menuPetShifted.Caption:=_T('Commodore names in lower case (shifted set)');
+ menuPetShifted.AutoCheck:=True;
+ PetShifted:=DIMReg.GetRegValB('PetShifted',False);
+ menuPetShifted.Checked:=PetShifted;
+ menuPetShifted.OnClick:=@PetShiftedClick;
+ ViewMenu.Add(menuPetShifted);
+ CBMToolsTranslate;
  //And the 'everything' ones in the View menu too
  menuitem:=TMenuItem.Create(ViewMenu);
  menuitem.Caption:='-';
@@ -5691,7 +5893,8 @@ begin
                    +_T('Tape recording')+' C64 NTSC (*.tap)|*.tap|'
                    +_T('Tape recording')+' C16, Plus/4 PAL (*.tap)|*.tap|'
                    +_T('Tape recording')+' C16, Plus/4 NTSC (*.tap)|*.tap|'
-                   +_T('Tape recording')+' C64 Turbo Tape (*.tap)|*.tap';
+                   +_T('Tape recording')+' C64 Turbo Tape (*.tap)|*.tap|'
+                   +'Commodore 1541 GCR (*.g64)|*.g64';
   case Image.MinorFormatNumber of
    1,4: index:=2;
    2  : index:=3;
@@ -5699,6 +5902,7 @@ begin
    6  : index:=TapFilter; //TAP: the one for its machine
   else  index:=1;
   end;
+  if Image.ContainerExt='g64' then index:=12;
  end;
  //Spectrum/Amstrad: any of the discs or tapes
  if Image.MajorFormatNumber=diSinclair then
@@ -5759,6 +5963,16 @@ begin
   if Image.MajorFormatNumber=diCommodore then
   begin
    ext:=LowerCase(ExtractFileExt(SaveImage.FileName));
+   //G64: the GCR of a 1541 disc (the tracks it came from, or standard ones)
+   if ext='.g64' then
+   begin
+    if Image.MinorFormatNumber<>0 then
+     ReportError(_T('Only a 1541 disc (D64) can be saved as a G64'))
+    else
+     if Image.SaveToFile(SaveImage.FileName) then HasChanged:=False
+     else ReportError(_T('Could not save')+' "'+SaveImage.FileName+'"');
+    exit;
+   end;
    target:=-1;
    if ext='.d64' then target:=0;
    if ext='.d71' then target:=1;
@@ -8520,7 +8734,7 @@ begin
     //System files say so
     if(TV=DirList)and(IsBootNode(Node))then txt:=txt+' '+_T('(system file)');
     petname:=(Image<>nil)and(Image.MajorFormatNumber=diCommodore)
-          and(PetHasGraphics(txt));
+          and(PetShifted or PetHasGraphics(txt));
     NodeRect:=Node.DisplayRect(False); //Text boundary rectangle
     NodeRect.Left:=NodeRect.Left+indent+TV.ImagesWidth+4; //Left pos
     NodeRect.Top:=NodeRect.Top+2;                         //Top pos

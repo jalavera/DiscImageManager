@@ -69,8 +69,13 @@ jobs:
           path: LazarusSource/lib/Release/i386-win32/DiscImageManager.exe
           if-no-files-found: error
 
+  # macOS machines are often not available on GitHub: the release does not wait
+  # for them for more than an hour, and goes out without the Mac builds if they
+  # do not come (they can be built locally with compila-dim-mac.sh)
   macos:
     runs-on: macos-15-intel
+    timeout-minutes: 60
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - name: Set the version (1.6.build number)
@@ -135,6 +140,7 @@ jobs:
 
   release:
     needs: [windows, windows32, macos]
+    if: ${{ always() && needs.windows.result == 'success' && needs.windows32.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v5
@@ -145,8 +151,8 @@ jobs:
           cd dist
           zip -j DiscImageManager-win64.zip DiscImageManager-win64/DiscImageManager.exe
           zip -j DiscImageManager-win32.zip DiscImageManager-win32/DiscImageManager.exe
-          mv DiscImageManager-macOS-x86_64/*.zip .
-          mv DiscImageManager-macOS-arm64/*.zip .
+          mv DiscImageManager-macOS-x86_64/*.zip . 2>/dev/null || echo "(no macOS Intel build this time)"
+          mv DiscImageManager-macOS-arm64/*.zip . 2>/dev/null || echo "(no macOS ARM build this time)"
           ls -l *.zip
       - uses: softprops/action-gh-release@v2
         with:

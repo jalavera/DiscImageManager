@@ -39,7 +39,7 @@ type
  end;
  TTapeSpans = array of TTapeSpan;
  //What sound is turned into
- TAudioTarget = (atC64,atVIC20,atC16,atSpectrum,atCPC);
+ TAudioTarget = (atC64,atVIC20,atC16,atSpectrum,atCPC,atAcorn);
  //What was found in the sound
  TAudioReport = record
   Blocks  : Integer; //Blocks recognised (Spectrum/CPC), or pulses (Commodore)
@@ -64,6 +64,9 @@ function TapeToAudio(const tape: TAudioBytes;rate: Integer;var A: TAudio): Boole
 function AudioToTape(const A: TAudio;target: TAudioTarget;ntsc,keepraw: Boolean;
                      var tape: TAudioBytes;var rep: TAudioReport): Boolean;
 function AudioTargetExt(target: TAudioTarget): String;
+//Several recordings of a Spectrum/CPC tape: damaged blocks taken from the others
+function MergeTZX(const tapes: array of TAudioBytes;cpc: Boolean;
+                  var fixed,stillbad: Integer): TAudioBytes;
 
 implementation
 

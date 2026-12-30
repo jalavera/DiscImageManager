@@ -394,7 +394,7 @@ begin
  end;
  //Floppy image containers: ImageDisk and CFI (Teledisk can't be written)
  ext:=LowerCase(ExtractFileExt(filename));
- if(ext='.imd')or(ext='.cfi')or(ext='.td0')then
+ if(ext='.imd')or(ext='.cfi')or(ext='.td0')or(ext='.g64')then
  begin
   Result:=SaveContainer(filename,ext);
   exit;
@@ -465,7 +465,10 @@ begin
   end;
  end;
  if GetMajorFormatNumber=diAcornUEF then
+ begin
   WriteUEFFile(filename,uncompress); //CFS
+  Result:=SysUtils.FileExists(filename);
+ end;
 end;
 
 {-------------------------------------------------------------------------------
@@ -482,7 +485,9 @@ begin
   FLoadError:='Teledisk (.td0) images can not be written. Save as ImageDisk (.imd) instead.';
   exit;
  end;
- if ext='.imd' then buffer:=CtEncodeIMD else buffer:=CtEncodeCFI;
+ if ext='.imd' then buffer:=CtEncodeIMD
+ else if ext='.g64' then buffer:=CtEncodeG64
+ else buffer:=CtEncodeCFI;
  if Length(buffer)=0 then
  begin
   FLoadError:='This image can not be saved in that format (only floppy discs).';

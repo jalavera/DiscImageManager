@@ -27,6 +27,8 @@ begin
  FCtTrackLen:=0;
  FCtUnknown :=False;
  FCtDamaged :=False;
+ FG64Orig   :=nil;
+ FG64Pos    :=nil;
 end;
 
 {-------------------------------------------------------------------------------
@@ -117,6 +119,11 @@ begin
  //Teledisk: starts "TD" or "td" (advanced compression)
  if((ReadByte(0)=Ord('T'))and(ReadByte(1)=Ord('D')))
  or((ReadByte(0)=Ord('t'))and(ReadByte(1)=Ord('d')))then Result:=CtDecodeTD0
+ else
+ //G64 (GCR bits of a 1541 disc): starts "GCR-1541"
+ if(ReadByte(0)=Ord('G'))and(ReadByte(1)=Ord('C'))and(ReadByte(2)=Ord('R'))
+ and(ReadByte(3)=Ord('-'))and(ReadByte(4)=Ord('1'))and(ReadByte(5)=Ord('5'))
+ and(ReadByte(6)=Ord('4'))and(ReadByte(7)=Ord('1'))then Result:=CtDecodeG64
  else
  //CFI has no signature: only by its extension, as FDCOPY does
  if ext='.cfi' then Result:=CtDecodeCFI;
@@ -976,6 +983,7 @@ begin
  case FCtKind of
   1,2: Result:='imd'; //A Teledisk image is saved as ImageDisk
   3  : Result:='cfi';
+  4  : Result:='g64';
  else  Result:='';
  end;
 end;
@@ -1152,4 +1160,311 @@ begin
   start:=e;
  end;
  SetLength(Result,n);
+end;
+
+{===============================================================================
+ G64: the GCR bits of each track of a 1541 disc (as VICE writes them). It is
+ turned into a D64 when opened (with the error bytes, if a sector could not be
+ read). Saving back as G64 keeps every track as it was (so copy protections
+ stay) and writes again only the data blocks of the sectors that have changed.
+ A disc that did not come from a G64 is written with the standard layout.
+===============================================================================}
+const
+ GCRCode: array[0..15] of Byte=($0A,$0B,$12,$13,$0E,$0F,$16,$17,
+                                $09,$19,$1A,$1B,$0D,$1D,$1E,$15);
+
+//Sectors on a 1541 track (1 to 42)
+function G64Secs(t: Integer): Integer;
+begin
+ if t<=17 then Result:=21 else if t<=24 then Result:=19
+ else if t<=30 then Result:=18 else Result:=17;
+end;
+
+//Bytes in the D64 before a track
+function G64TrackOfs(t: Integer): Integer;
+var k: Integer;
+begin
+ Result:=0;
+ for k:=1 to t-1 do inc(Result,G64Secs(k)*256);
+end;
+
+//A little endian long word of a G64
+function RdG64(const b: TDIByteArray;p: Integer): Integer;
+begin
+ if p+3<Length(b) then Result:=b[p]+b[p+1]shl 8+b[p+2]shl 16+b[p+3]shl 24
+ else Result:=0;
+end;
+
+//Bytes as GCR: every 4 bytes become 5
+function GCREncode(const b: array of Byte): TDIByteArray;
+var i,k,bits,n: Integer; acc: QWord;
+begin
+ Result:=nil;
+ SetLength(Result,(Length(b)div 4)*5);
+ n:=0;
+ i:=0;
+ while i+3<Length(b) do
+ begin
+  acc:=0;
+  for k:=0 to 3 do
+   acc:=(acc shl 10)OR(QWord(GCRCode[b[i+k]shr 4])shl 5)OR GCRCode[b[i+k]AND $F];
+  for k:=4 downto 0 do
+  begin
+   Result[n]:=(acc shr(k*8))AND $FF;
+   inc(n);
+  end;
+  inc(i,4);
+ end;
+ bits:=0; if bits=0 then;
+end;
+
+{-------------------------------------------------------------------------------
+Open a G64 as a D64
+-------------------------------------------------------------------------------}
+function TDiscImage.CtDecodeG64: Boolean;
+var
+ src      : TDIByteArray;
+ ntr,t,ht,tlen,toff,nb,i,j,p,s,last,err: Integer;
+ bits     : array of Byte; //The bits of the track, twice (it goes round)
+ d64      : TDIByteArray;
+ errs     : array of Byte;
+ decode   : array[0..31] of Integer;
+ haveerr  : Boolean;
+ hdr      : array[0..7] of Byte;
+ blk      : array[0..259] of Byte;
+ chk      : Byte;
+ found    : array[0..20] of Boolean;
+ hasdata  : Boolean;
+ function GetByte(bitpos,count: Integer;var outb: array of Byte): Boolean;
+ //count bytes from count*10/8 GCR bytes at bitpos
+ var q,k,v,c,nib: Integer;
+ begin
+  Result:=True;
+  for q:=0 to count-1 do
+  begin
+   v:=0;
+   for c:=0 to 1 do
+   begin
+    nib:=0;
+    for k:=0 to 4 do nib:=(nib shl 1)OR bits[bitpos+q*10+c*5+k];
+    if decode[nib]<0 then Result:=False;
+    v:=(v shl 4)OR(decode[nib]AND $F);
+   end;
+   outb[q]:=v;
+  end;
+ end;
+ //The next sync (ten 1 bits or more) from p: where its data starts, or -1
+ function NextSync(from,upto: Integer): Integer;
+ var q,ones: Integer;
+ begin
+  Result:=-1;
+  ones:=0;
+  for q:=from to upto-1 do
+   if bits[q]=1 then inc(ones)
+   else
+   begin
+    if ones>=10 then exit(q);
+    ones:=0;
+   end;
+ end;
+begin
+ Result:=False;
+ if GetDataLength<12 then exit;
+ SetLength(src,GetDataLength);
+ for i:=0 to Length(src)-1 do src[i]:=ReadByte(i);
+ ntr:=src[9];
+ for i:=0 to 31 do decode[i]:=-1;
+ for i:=0 to 15 do decode[GCRCode[i]]:=i;
+ //The D64: 40 tracks are kept if there is anything on 36 to 40
+ SetLength(d64,G64TrackOfs(41));
+ SetLength(errs,G64TrackOfs(41)div 256);
+ for i:=0 to Length(errs)-1 do errs[i]:=$02; //Header not found (until it is)
+ haveerr:=False;
+ last:=35;
+ SetLength(FG64Pos,43);
+ for t:=1 to 42 do
+ begin
+  SetLength(FG64Pos[t],21);
+  for s:=0 to 20 do FG64Pos[t][s]:=-1;
+ end;
+ for t:=1 to 40 do
+ begin
+  ht:=(t-1)*2;
+  if ht>=ntr then break;
+  toff:=RdG64(src,12+ht*4);
+  if(toff=0)or(toff+2>Length(src))then continue;
+  tlen:=src[toff]+src[toff+1]*256;
+  if(tlen=0)or(toff+2+tlen>Length(src))then continue;
+  nb:=tlen*8;
+  SetLength(bits,nb*2+4000);
+  for i:=0 to nb-1 do bits[i]:=(src[toff+2+i div 8]shr(7-i mod 8))AND 1;
+  for i:=nb to Length(bits)-1 do bits[i]:=bits[i-nb];
+  for s:=0 to 20 do found[s]:=False;
+  hasdata:=False;
+  //Every header, then the data block after it
+  p:=0;
+  while p<nb do
+  begin
+   i:=NextSync(p,nb+2000);
+   if(i<0)or(i>=nb)then break;
+   p:=i+1;
+   if not GetByte(i,8,hdr) then continue;
+   if hdr[0]<>$08 then continue;
+   s:=hdr[2];
+   if(hdr[3]<>t)or(s>=G64Secs(t))or found[s] then continue;
+   found[s]:=True;
+   err:=1;
+   if(hdr[1]XOR hdr[2]XOR hdr[3]XOR hdr[4]XOR hdr[5])<>0 then err:=$09;
+   j:=NextSync(i+80,i+80+1200*8);
+   if j<0 then begin err:=$04; end
+   else
+   begin
+    GetByte(j,260,blk);
+    if blk[0]<>$07 then err:=$04
+    else
+    begin
+     chk:=0;
+     for i:=1 to 256 do chk:=chk XOR blk[i];
+     if chk<>blk[257] then err:=$05;
+     for i:=0 to 255 do d64[G64TrackOfs(t)+s*256+i]:=blk[1+i];
+     FG64Pos[t][s]:=j mod nb;
+     hasdata:=True;
+    end;
+   end;
+   errs[G64TrackOfs(t)div 256+s]:=err;
+   if err<>1 then haveerr:=True;
+  end;
+  for s:=0 to G64Secs(t)-1 do if not found[s] then haveerr:=True;
+  if(t>35)and hasdata then last:=t;
+ end;
+ if last>35 then last:=40;
+ //Tracks 36 to 40 with nothing are not missing sectors
+ if last=35 then
+  for i:=G64TrackOfs(36)div 256 to Length(errs)-1 do errs[i]:=1;
+ haveerr:=False;
+ for i:=0 to G64TrackOfs(last+1)div 256-1 do if errs[i]<>1 then haveerr:=True;
+ nb:=G64TrackOfs(last+1);
+ if haveerr then SetDataLength(nb+nb div 256) else SetDataLength(nb);
+ for i:=0 to nb-1 do WriteByte(d64[i],i);
+ if haveerr then for i:=0 to nb div 256-1 do WriteByte(errs[i],nb+i);
+ FG64Orig:=src;
+ FCtKind:=4;
+ FCtRawLen:=GetDataLength;
+ Result:=True;
+end;
+
+{-------------------------------------------------------------------------------
+The image as a G64: the original, with the changed sectors written again, or
+(a disc not from a G64) the standard 1541 layout
+-------------------------------------------------------------------------------}
+function TDiscImage.CtEncodeG64: TDIByteArray;
+const
+ TrackLen: array[0..3] of Integer=(6250,6666,7142,7692);
+var
+ t,s,i,k,n,ntracks,tlen,toff,gap,zone,bitpos,nbits: Integer;
+ blk     : array[0..259] of Byte;
+ hdr     : array[0..7] of Byte;
+ g       : TDIByteArray;
+ track   : TDIByteArray;
+ id1,id2 : Byte;
+ chk     : Byte;
+ old     : TDIByteArray;
+ function ZoneOf(tr: Integer): Integer;
+ begin
+  if tr<=17 then Result:=3 else if tr<=24 then Result:=2
+  else if tr<=30 then Result:=1 else Result:=0;
+ end;
+ procedure Put(b: Byte); begin track[n]:=b; inc(n); end;
+ procedure PutAll(const x: TDIByteArray); var q: Integer; begin for q:=0 to Length(x)-1 do Put(x[q]); end;
+ function SectorData(tr,sec: Integer): TDIByteArray;
+ var q: Integer;
+ begin
+  Result:=nil;
+  SetLength(Result,256);
+  for q:=0 to 255 do Result[q]:=ReadByte(G64TrackOfs(tr)+sec*256+q);
+ end;
+ procedure DataBlock(const d: TDIByteArray);
+ var q: Integer;
+ begin
+  blk[0]:=$07;
+  chk:=0;
+  for q:=0 to 255 do begin blk[1+q]:=d[q]; chk:=chk XOR d[q]; end;
+  blk[257]:=chk; blk[258]:=0; blk[259]:=0;
+ end;
+begin
+ Result:=nil;
+ if(GetMajorFormatNumber<>diCommodore)or(GetMinorFormatNumber<>0)then exit;
+ if GetDataLength>=G64TrackOfs(41) then ntracks:=40 else ntracks:=35;
+ //From a G64: patch the original
+ if(FCtKind=4)and(Length(FG64Orig)>0)then
+ begin
+  Result:=Copy(FG64Orig);
+  for t:=1 to ntracks do
+  begin
+   if(t>=Length(FG64Pos))then break;
+   toff:=RdG64(Result,12+(t-1)*2*4);
+   if toff=0 then continue;
+   tlen:=Result[toff]+Result[toff+1]*256;
+   nbits:=tlen*8;
+   for s:=0 to G64Secs(t)-1 do
+   begin
+    if FG64Pos[t][s]<0 then continue;
+    DataBlock(SectorData(t,s));
+    g:=GCREncode(blk);
+    bitpos:=FG64Pos[t][s];
+    for i:=0 to Length(g)*8-1 do
+    begin
+     k:=(bitpos+i)mod nbits;
+     if((g[i div 8]shr(7-i mod 8))AND 1)=1 then
+      Result[toff+2+k div 8]:=Result[toff+2+k div 8]OR($80 shr(k mod 8))
+     else
+      Result[toff+2+k div 8]:=Result[toff+2+k div 8]AND not($80 shr(k mod 8));
+    end;
+   end;
+  end;
+  exit;
+ end;
+ //A new G64, the standard way
+ id1:=ReadByte(G64TrackOfs(18)+$A2);
+ id2:=ReadByte(G64TrackOfs(18)+$A3);
+ SetLength(Result,12+84*8);
+ for i:=0 to Length(Result)-1 do Result[i]:=0;
+ old:=nil; if old=nil then;
+ for i:=1 to 8 do Result[i-1]:=Ord('GCR-1541'[i]);
+ Result[8]:=0;
+ Result[9]:=84;
+ Result[10]:=$F8; Result[11]:=$1E; //7928 bytes the most a track has
+ for t:=1 to ntracks do
+ begin
+  zone:=ZoneOf(t);
+  tlen:=TrackLen[zone];
+  SetLength(track,7928);
+  n:=0;
+  gap:=(tlen-G64Secs(t)*354)div G64Secs(t);
+  for s:=0 to G64Secs(t)-1 do
+  begin
+   for k:=1 to 5 do Put($FF);
+   hdr[0]:=$08; hdr[2]:=s; hdr[3]:=t; hdr[4]:=id2; hdr[5]:=id1;
+   hdr[1]:=hdr[2]XOR hdr[3]XOR hdr[4]XOR hdr[5];
+   hdr[6]:=$0F; hdr[7]:=$0F;
+   PutAll(GCREncode(hdr));
+   for k:=1 to 9 do Put($55);
+   for k:=1 to 5 do Put($FF);
+   DataBlock(SectorData(t,s));
+   PutAll(GCREncode(blk));
+   for k:=1 to gap do Put($55);
+  end;
+  while n<tlen do Put($55);
+  //Into the file: its length, then the bytes
+  toff:=Length(Result);
+  SetLength(Result,toff+2+7928);
+  Result[toff]:=tlen AND $FF; Result[toff+1]:=tlen shr 8;
+  for i:=0 to 7927 do if i<tlen then Result[toff+2+i]:=track[i] else Result[toff+2+i]:=0;
+  i:=12+(t-1)*2*4;
+  Result[i]:=toff AND $FF; Result[i+1]:=(toff shr 8)AND $FF;
+  Result[i+2]:=(toff shr 16)AND $FF; Result[i+3]:=toff shr 24;
+  //Speed zone
+  i:=12+84*4+(t-1)*2*4;
+  Result[i]:=zone;
+ end;
 end;

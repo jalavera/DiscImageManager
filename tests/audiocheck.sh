@@ -46,12 +46,13 @@ for src in m16 noise; do
 done
 
 # Round trips of every kind of tape, through WAV and FLAC
+$A mkuef "$W/acorn.uef" >/dev/null || bad "make a UEF"
 for x in "build/tap/c64pal.tap c64" "build/tap/c64ntsc.tap c64 ntsc" "build/tap/c64tt.tap c64" \
          "build/tap/vicpal.tap vic20" "build/tap/vicntsc.tap vic20 ntsc" \
          "build/tap/c16pal.tap c16" "build/tap/c16ntsc.tap c16 ntsc" \
          "build/tap/vice_c64pal.tap c64" "build/tap/vice_c16pal.tap c16" \
          "build/zx/zx.tzx spectrum" "build/zx/zx.tap spectrum" "build/zx/fuse.tap spectrum" \
-         "build/zx/cpc.cdt cpc"; do
+         "build/zx/cpc.cdt cpc" "$W/acorn.uef acorn"; do
  set -- $x
  $A roundtrip "$1" "$2" "$W" ${3:-} || status=1
 done
@@ -63,8 +64,27 @@ $A export "$W/many.tzx" "$W/many.flac" 44100 >/dev/null
 if $A import "$W/many.flac" spectrum "$W/many_back.tzx" x noraw | grep -q "^blocks 8 bad 0 "; then ok "TZX sound blocks"
 else bad "TZX sound blocks"; fi
 
+# Two recordings of a tape, each with a drop-out in another place: combined,
+# every file comes back
+for x in "build/zx/zx.tzx spectrum 1.5 60" "build/zx/cpc.cdt cpc 10 50"; do
+ set -- $x
+ $A export "$1" "$W/m_clean.wav" 44100 >/dev/null
+ python3 - "$W/m_clean.wav" "$W/m_a.wav" "$3" "$W/m_b.wav" "$4" <<'PY'
+import sys,wave
+def drop(src,dst,t):
+    w=wave.open(src); n=w.getnframes(); r=w.getframerate(); d=bytearray(w.readframes(n))
+    a=int(float(t)*r)*2
+    for i in range(a,min(len(d),a+int(0.05*r)*2)): d[i]=0
+    o=wave.open(dst,'wb'); o.setnchannels(1); o.setsampwidth(2); o.setframerate(r); o.writeframes(bytes(d)); o.close()
+drop(sys.argv[1],sys.argv[2],sys.argv[3]); drop(sys.argv[1],sys.argv[4],sys.argv[5])
+PY
+ ext=.tzx; [ "$2" = cpc ] && ext=.cdt
+ $A merge "$2" "$W/m_out$ext" "$W/m_a.wav" "$W/m_b.wav" >/dev/null
+ if $A same "$1" "$W/m_out$ext"; then ok "combined $2"; else bad "combined $2"; fi
+done
+
 # Damaged recordings
-for x in "build/tap/c64pal.tap c64 c64" "build/zx/zx.tzx spectrum zx" "build/zx/cpc.cdt cpc cpc"; do
+for x in "build/tap/c64pal.tap c64 c64" "build/zx/zx.tzx spectrum zx" "build/zx/cpc.cdt cpc cpc" "$W/acorn.uef acorn acorn"; do
  set -- $x
  for fx in "inv:vol -1" "fast:speed 1.04" "slow:speed 0.96" "lowpass:lowpass 3500 lowpass 3500" \
            "quiet:vol 0.05" "band:highpass 400 lowpass 4000 vol 0.7"; do

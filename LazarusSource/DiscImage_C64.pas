@@ -212,6 +212,13 @@ begin
   u:=PetNextUTF8(s,i);
   if u=PetAlt then continue;
   g:=PetGraphic(u);
+  if PetShifted then
+  begin
+   //Shifted set: A-Z are lower case, the graphics $C1-$DA are the capitals
+   if(u>=Ord('A'))and(u<=Ord('Z'))then u:=u+32
+   else if(g>=$C1)and(g<=$DA)then begin u:=g-$80; g:=-1; end
+   else if g=$BA then begin u:=$221A; g:=-1; end; //A tick
+  end;
   if g>=0 then u:=Plain[g];
   Result:=Result+PetUTF8(u);
  end;
@@ -2424,4 +2431,336 @@ begin
  if CDRIsTap then
   Result.Add('Blocks that could not be read: '+IntToStr(FTapLost)
             +' (turbo loaders can not be read)');
+end;
+
+{===============================================================================
+ Arranging the directory, and validating the disc (as the drive's V command)
+===============================================================================}
+
+{-------------------------------------------------------------------------------
+Can the directory of this image be arranged (a Commodore disc, not a tape)?
+-------------------------------------------------------------------------------}
+function TDiscImage.CDRCanArrange: Boolean;
+begin
+ Result:=(GetMajorFormatNumber=diCommodore)and(not CDRIsTape)and(not CDRIsTap)
+       and(Length(FDisc)>0);
+end;
+
+{-------------------------------------------------------------------------------
+The slots in use of a directory, in their order (the same order as its entries)
+-------------------------------------------------------------------------------}
+function TDiscImage.CDRUsedSlots(d: Integer): TCDRList;
+var
+ slots: TCDRList=nil;
+ i,n  : Integer;
+begin
+ Result:=nil;
+ n:=0;
+ slots:=CDRDirSlots(d);
+ for i:=0 to Length(slots)-1 do
+  if ReadByte(slots[i]+2)<>0 then
+  begin
+   SetLength(Result,n+1);
+   Result[n]:=slots[i];
+   inc(n);
+  end;
+end;
+
+{-------------------------------------------------------------------------------
+Move an entry of a directory to another place in the listing (the slots keep
+their places: the 30 bytes of each entry are moved between them)
+-------------------------------------------------------------------------------}
+function TDiscImage.CDRMoveEntry(d,from,dest: Integer): Boolean;
+var
+ used : TCDRList=nil;
+ data : array of array[0..29] of Byte;
+ tmp  : array[0..29] of Byte;
+ i,k,n: Integer;
+begin
+ Result:=False;
+ if not CDRCanArrange then exit;
+ if(d<0)or(d>=Length(FDisc))then exit;
+ used:=CDRUsedSlots(d);
+ n:=Length(used);
+ if(from<0)or(from>=n)or(dest<0)or(dest>=n)then exit;
+ if from=dest then exit(True);
+ SetLength(data,n);
+ for i:=0 to n-1 do
+  for k:=0 to 29 do data[i][k]:=ReadByte(used[i]+2+Cardinal(k));
+ tmp:=data[from];
+ if from<dest then
+  for i:=from to dest-1 do data[i]:=data[i+1]
+ else
+  for i:=from downto dest+1 do data[i]:=data[i-1];
+ data[dest]:=tmp;
+ for i:=0 to n-1 do
+  for k:=0 to 29 do WriteByte(data[i][k],used[i]+2+Cardinal(k));
+ //Read the directories again, so that the entries follow the new order
+ ReadCDRDisc;
+ Result:=True;
+end;
+
+{-------------------------------------------------------------------------------
+Put a separator line (a DEL entry of 0 blocks) at a place in the listing. The
+name is in the same form as the others ('' gives a line of 16 dashes).
+-------------------------------------------------------------------------------}
+function TDiscImage.CDRInsertSeparator(d,at: Integer;name: String): Boolean;
+var
+ slot: Integer;
+ used: TCDRList=nil;
+ n   : Integer;
+ nm  : TDIByteArray;
+begin
+ Result:=False;
+ if not CDRCanArrange then exit;
+ if(d<0)or(d>=Length(FDisc))then exit;
+ if name='' then name:=StringOfChar('-',16);
+ slot:=CDRNewSlot(d);
+ if slot<0 then exit;
+ nm:=StrToPet(name);
+ //Closed DEL, pointing at the header of the directory, 0 blocks
+ CDRFillSlot(Self,slot,$80,CDRSysTrack(d),0,nm,0);
+ //Where it went, and then where it is wanted
+ used:=CDRUsedSlots(d);
+ n:=0;
+ while(n<Length(used))and(used[n]<>slot)do inc(n);
+ ReadCDRDisc;
+ if at<0 then at:=0;
+ if at>Length(used)-1 then at:=Length(used)-1;
+ if n<Length(used) then CDRMoveEntry(d,n,at);
+ Result:=True;
+end;
+
+{-------------------------------------------------------------------------------
+Validate the disc, as the drive's V(alidate) command does: which sectors the
+directory, the files (and REL side sectors, GEOS info and VLIR records) and the
+1581 partitions really use, against the BAM. Files whose chain is broken, that
+share sectors, or whose block count is wrong, are reported. With fix, the BAM
+(and the block counts) are written as they should be. Files left open (not
+closed: "splat" files) are reported but kept. Returns the number of problems.
+-------------------------------------------------------------------------------}
+function TDiscImage.CDRValidate(fix: Boolean;report: TStringList): Integer;
+var
+ owner  : array of array of Integer; //-1 free, -2 system, else the file
+ names  : array of String;
+ used   : TCDRList=nil;
+ i,t,s,n,k,blocks,count,ft,typ,sys,lost,claimed: Integer;
+ slot   : Cardinal;
+ msgs   : Integer=0;
+ chain  : TCDRList=nil;
+ len    : Cardinal=0;
+ counts : array of Integer;
+ procedure Note(const m: String);
+ begin
+  if report<>nil then report.Add(m);
+ end;
+ procedure Problem(const m: String);
+ begin
+  inc(msgs);
+  Note(m);
+ end;
+ //Mark one sector for a file; false if it could not be
+ function Mark(tt,ss,who: Integer): Boolean;
+ begin
+  Result:=False;
+  if not CDRValidTS(tt,ss) then exit;
+  if(tt>CDRTracks)then exit;
+  if owner[tt][ss]=-2 then
+  begin
+   Problem(Format(CDRValMsg1,[names[who],tt,ss]));
+   exit;
+  end;
+  if owner[tt][ss]>=0 then
+  begin
+   if owner[tt][ss]<>who then
+    Problem(Format(CDRValMsg2,[names[owner[tt][ss]],names[who],tt,ss]));
+   exit;
+  end;
+  owner[tt][ss]:=who;
+  Result:=True;
+ end;
+ //Follow a chain of sectors, marking them; how many
+ function Follow(tt,ss,who: Integer;var broken: Boolean): Integer;
+ var nt,ns,guard: Integer; p: Cardinal;
+ begin
+  Result:=0;
+  broken:=False;
+  guard:=0;
+  while tt<>0 do
+  begin
+   if(not CDRValidTS(tt,ss))or(tt>CDRTracks)then
+   begin
+    broken:=True;
+    exit;
+   end;
+   if owner[tt][ss]=who then begin broken:=True; exit; end; //Loop
+   Mark(tt,ss,who);
+   inc(Result);
+   p:=CDROff(tt,ss);
+   nt:=ReadByte(p);
+   ns:=ReadByte(p+1);
+   tt:=nt; ss:=ns;
+   inc(guard);
+   if guard>4000 then begin broken:=True; exit; end;
+  end;
+ end;
+ procedure SysSector(tt,ss: Integer);
+ begin
+  if CDRValidTS(tt,ss) then owner[tt][ss]:=-2;
+ end;
+var
+ broken: Boolean;
+ vt,vs : Integer;
+ badcnt: Integer;
+ bcnt,bbits: Cardinal;
+ p     : Cardinal;
+ j     : Integer;
+begin
+ Result:=0;
+ if not CDRCanArrange then exit;
+ //Everything starts free
+ SetLength(owner,CDRTracks+1);
+ for t:=1 to CDRTracks do
+ begin
+  SetLength(owner[t],CDRSecs(t));
+  for s:=0 to CDRSecs(t)-1 do owner[t][s]:=-1;
+ end;
+ //The header, the BAM and the directory chain
+ sys:=CDRSysTrack(0);
+ SysSector(sys,0);
+ case CDRKind of
+  1: for k:=0 to CDRSecs(53)-1 do SysSector(53,k); //(the 1571 keeps all of track 53)
+  2: begin SysSector(sys,1); SysSector(sys,2); end;
+ end;
+ slot:=CDROff(sys,0);
+ t:=ReadByte(slot); s:=ReadByte(slot+1);
+ n:=0;
+ while(t<>0)and CDRValidTS(t,s)and(n<100)do
+ begin
+  if owner[t][s]=-2 then
+   if not((t=sys)and(s=0))then break;
+  SysSector(t,s);
+  p:=CDROff(t,s);
+  t:=ReadByte(p); s:=ReadByte(p+1);
+  inc(n);
+ end;
+ //The files of the root
+ used:=CDRUsedSlots(0);
+ SetLength(names,Length(used));
+ SetLength(counts,Length(used));
+ for i:=0 to Length(used)-1 do
+ begin
+  slot:=used[i];
+  names[i]:='"'+PetToStr(CDRReadName(Self,slot+5))+'"';
+  counts[i]:=-1;
+  typ:=ReadByte(slot+2);
+  ft:=typ AND 7;
+  blocks:=Read16b(slot+$1E);
+  t:=ReadByte(slot+3); s:=ReadByte(slot+4);
+  if(ft=0)and(blocks=0)then continue; //A separator line
+  if(typ AND $80)=0 then
+   Note(Format(CDRValMsg3,[names[i]]));
+  if ft=5 then //CBM: a 1581 partition, its sectors in a row
+  begin
+   n:=0;
+   vt:=t; vs:=s;
+   for k:=1 to blocks do
+   begin
+    Mark(vt,vs,i);
+    inc(n);
+    inc(vs);
+    if vs>=CDRSecs(vt) then begin vs:=0; inc(vt); end;
+    if vt>CDRTracks then break;
+   end;
+   continue;
+  end;
+  count:=Follow(t,s,i,broken);
+  if broken then Problem(Format(CDRValMsg4,[names[i]]));
+  //REL: the side sectors too
+  if ft=4 then
+  begin
+   inc(count,Follow(ReadByte(slot+$15),ReadByte(slot+$16),i,broken));
+   if broken then Problem(Format(CDRValMsg5,[names[i]]));
+  end
+  else
+  //GEOS: the info block, and the records of a VLIR file
+  if(ReadByte(slot+$18)<>0)and CDRValidTS(ReadByte(slot+$15),ReadByte(slot+$16))then
+  begin
+   if Mark(ReadByte(slot+$15),ReadByte(slot+$16),i) then inc(count);
+   if ReadByte(slot+$17)=1 then //VLIR: the first chain is the index
+   begin
+    p:=CDROff(t,s);
+    for j:=1 to 127 do
+    begin
+     vt:=ReadByte(p+Cardinal(j*2));
+     vs:=ReadByte(p+Cardinal(j*2+1));
+     if vt=0 then continue;
+     inc(count,Follow(vt,vs,i,broken));
+    end;
+   end;
+  end;
+  counts[i]:=count;
+  if count<>blocks then
+   Problem(Format(CDRValMsg6,[names[i],blocks,count]));
+ end;
+ //Against the BAM
+ lost:=0; claimed:=0;
+ for t:=1 to CDRTracks do
+  for s:=0 to CDRSecs(t)-1 do
+   if(owner[t][s]=-1)and(not CDRBamFree(0,t,s))then inc(lost)
+   else if(owner[t][s]<>-1)and CDRBamFree(0,t,s)then inc(claimed);
+ if lost>0 then
+  Problem(Format(CDRValMsg7,[lost]));
+ if claimed>0 then
+  Problem(Format(CDRValMsg8,[claimed]));
+ //The free counts of each track, against its bits
+ badcnt:=0;
+ for t:=1 to CDRTracks do
+  if CDRBamPtr(0,t,bcnt,bbits) then
+  begin
+   n:=0;
+   for s:=0 to CDRSecs(t)-1 do if CDRBamFree(0,t,s) then inc(n);
+   if ReadByte(bcnt)<>n then inc(badcnt);
+  end;
+ if badcnt>0 then Problem(Format(CDRValMsg11,[badcnt]));
+ if fix and(msgs>0)then
+ begin
+  for t:=1 to CDRTracks do
+   for s:=0 to CDRSecs(t)-1 do
+    //(set every sector: this also counts each track again)
+    CDRBamSet(0,t,s,owner[t][s]<>-1);
+  for i:=0 to Length(used)-1 do
+   if(counts[i]>=0)and(counts[i]<>Read16b(used[i]+$1E))then
+   begin
+    WriteByte(counts[i]AND $FF,used[i]+$1E);
+    WriteByte(counts[i]shr 8,used[i]+$1F);
+   end;
+  ReadCDRDisc;
+  Note(CDRValMsg9);
+ end;
+ if msgs=0 then Note(CDRValMsg10);
+ Result:=msgs;
+end;
+
+{-------------------------------------------------------------------------------
+Give a new name to the entry at a place in the listing (by place, as separator
+lines often share their names). The name is in the form PetToStr gives.
+-------------------------------------------------------------------------------}
+function TDiscImage.CDRRenameEntry(d,index: Integer;name: String): Boolean;
+var
+ used: TCDRList=nil;
+ nm  : TDIByteArray;
+ i   : Integer;
+begin
+ Result:=False;
+ if not CDRCanArrange then exit;
+ if(d<0)or(d>=Length(FDisc))then exit;
+ used:=CDRUsedSlots(d);
+ if(index<0)or(index>=Length(used))then exit;
+ nm:=StrToPet(name);
+ for i:=0 to 15 do
+  if i<Length(nm) then WriteByte(nm[i],used[index]+5+Cardinal(i))
+  else WriteByte($A0,used[index]+5+Cardinal(i));
+ ReadCDRDisc;
+ Result:=True;
 end;
